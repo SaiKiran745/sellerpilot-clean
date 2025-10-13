@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "scripts": {
     "dev": "next dev -p 3010",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
     "build": "next build",
     "start": "next start -p 3010",
     "lint": "next lint"

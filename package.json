@@ -5,8 +5,10 @@
     "apps/api"
   ],
   "scripts": {
-    "build": "pnpm -r build",
-    "test": "pnpm -r test"
+    "lint": "pnpm -r run lint",
+    "typecheck": "pnpm -r run typecheck",
+    "build": "pnpm -r run build",
+    "test": "pnpm -r run test"
   },
   "devDependencies": {
     "@vercel/node": "5.3.21"
