@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "main": "dist/app.js",
+  
   "scripts": {
     "prisma": "prisma",
     "db:push": "prisma db push",
@@ -21,6 +22,7 @@
     "body-parser": "^2.2.0",
     "bullmq": "^5.58.5",
     "cors": "^2.8.5",
+    "dotenv": "^17.2.3",
     "express": "^4.19.2",
     "ioredis": "^5.7.0",
     "node-fetch": "^3.3.2",
@@ -29,6 +31,7 @@
     "serverless-http": "^3.2.0",
     "zod": "^3.25.76"
   },
+  "engines": { "node": "20.x" },
   "devDependencies": {
     "@types/body-parser": "^1.19.6",
     "@types/cors": "^2.8.19",
