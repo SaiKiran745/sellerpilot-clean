@@ -3,11 +3,13 @@ import { Prisma } from "@prisma/client";
 import { Router } from "express";
 import { z } from "zod";
 
+
 import {
   GenerateListingInput,
   ValidateListingInput,
   ListingVariant as ListingVariantSchema,
 } from "../types";
+
 import { validateAll } from "../lib/compliance";
 import { generateListingVariants } from "../ai/service"; // <-- REAL generator
 
