@@ -27,7 +27,8 @@ app.get("/api/version", (_req, res) => {
     service: "sellerpilot-api",
   });
 });
-
+app.get('/health', (_req, res) => res.json({ ok: true }));
+app.get('/api/health', (_req, res) => res.json({ ok: true }));
 // Mount feature routers (existing)
 app.use("/api/auth/amazon", authAmazonRouter);
 app.use("/api/ads", adsRouter);
