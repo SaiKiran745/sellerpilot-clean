@@ -2,7 +2,18 @@ import { Router } from "express";
 import { z } from "zod";
 import fetch from "node-fetch";
 import { prisma } from "../lib/prisma";
+const LWAOk = z.object({
+  access_token: z.string(),
+  expires_in: z.number().optional(),
+}).passthrough();
 
+const LWAErr = z.object({
+  error_description: z.string().optional(),
+  error: z.string().optional(),
+}).passthrough();
+
+type LWAOkT = z.infer<typeof LWAOk>;
+type LWAErrT = z.infer<typeof LWAErr>;
 const router = Router();
 
 type Region = "NA" | "EU" | "FE";
