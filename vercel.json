@@ -1,0 +1,12 @@
+{
+  "buildCommand": "pnpm --filter @sellerpilot/api build",
+  "outputDirectory": "apps/api/public",
+  "functions": {
+    "apps/api/api/**/*": {
+      "includeFiles": "{apps/api/dist/**,node_modules/@prisma/client/**,node_modules/.prisma/**}"
+    }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/apps/api/api/[...all].js" }
+  ]
+}

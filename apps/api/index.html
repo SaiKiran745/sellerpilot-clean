@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>SellerPilot Demo</title>
+    <style>
+      body {
+        font-family: sans-serif;
+        max-width: 700px;
+        margin: 40px auto;
+        line-height: 1.6;
+      }
+      pre {
+        background: #f4f4f4;
+        padding: 10px;
+        border-radius: 6px;
+        white-space: pre-wrap;
+      }
+      button {
+        margin: 8px 0;
+        padding: 8px 14px;
+        border: none;
+        background: #0070f3;
+        color: white;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #0051a3;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>🚀 SellerPilot API Demo</h1>
+    <p>
+      AI co-pilot for Amazon sellers. Validate listings, generate ad plans, and
+      connect Amazon accounts (mock mode).
+    </p>
+
+    <h2>1. Health Check</h2>
+    <button onclick="call('/health')">Check API</button>
+    <pre id="health"></pre>
+
+    <h2>2. Validate a Listing</h2>
+    <button
+      onclick="call('/api/listings/validate', 'POST', {sku:'SKU-123', title:'Great Widget', price:19.99, quantity:10})"
+    >
+      Validate Listing
+    </button>
+    <pre id="validate"></pre>
+
+    <h2>3. Plan Ads</h2>
+    <button
+      onclick="call('/api/ads/plan', 'POST', {seeds:['widget','stainless widget'], attributes:{}, category:'Home & Kitchen'})"
+    >
+      Generate Ad Plan
+    </button>
+    <pre id="ads"></pre>
+
+    <h2>4. Mock Amazon Connect</h2>
+    <button
+      onclick="call('/api/auth/amazon/callback?code=demoCode&userId=user_demo&marketplaceId=ATVPDKIKX0DER&sellerId=A1SELLERID')"
+    >
+      Connect Amazon (Mock)
+    </button>
+    <pre id="auth"></pre>
+
+    <script>
+      async function call(path, method = "GET", body = null) {
+        const res = await fetch(path, {
+          method,
+          headers: { "Content-Type": "application/json" },
+          body: body ? JSON.stringify(body) : null,
+        });
+        const json = await res.json();
+        document.getElementById(
+          path.split("/")[2] || path.replace("/", ""),
+        ).textContent = JSON.stringify(json, null, 2);
+      }
+    </script>
+  </body>
+</html>

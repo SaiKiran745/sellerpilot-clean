@@ -1,0 +1,52 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* System font stack for Apple-like crisp UI */
+:root {
+  --bg: #ffffff;
+  --fg: #131a22;
+}
+
+html,
+body,
+#__next {
+  height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-family:
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    Segoe UI,
+    Roboto,
+    Helvetica,
+    Arial,
+    "Apple Color Emoji",
+    "Segoe UI Emoji";
+}
+
+.input {
+  @apply w-full rounded-xl border border-gray-200 p-3 focus:outline-none focus:ring-2 focus:ring-amazon-orange;
+}
+
+.btn {
+  @apply inline-flex items-center justify-center rounded-xl px-5 py-3 font-medium transition;
+}
+
+.btn-primary {
+  @apply bg-amazon-orange text-white hover:bg-[#e68a00] disabled:opacity-50;
+}
+
+.btn-ghost {
+  @apply text-amazon-navy hover:bg-gray-100;
+}
+
+.card {
+  @apply bg-white border border-gray-100 rounded-2xl shadow-soft;
+}

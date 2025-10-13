@@ -1,0 +1,44 @@
+{
+  "name": "@sellerpilot/api",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/app.js",
+  "scripts": {
+    "prisma": "prisma",
+    "db:push": "prisma db push",
+    "db:deploy": "prisma migrate deploy",
+    "generate": "prisma generate",
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx src/server.ts",
+    "start": "node dist/server.js",
+    "test": "jest"
+  },
+  "dependencies": {
+    "@prisma/client": "6.15.0",
+    "ajv": "^8.17.1",
+    "body-parser": "^2.2.0",
+    "bullmq": "^5.58.5",
+    "cors": "^2.8.5",
+    "express": "^4.19.2",
+    "ioredis": "^5.7.0",
+    "node-fetch": "^3.3.2",
+    "openai": "^4.104.0",
+    "selling-partner-api": "^1.0.0",
+    "serverless-http": "^3.2.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/body-parser": "^1.19.6",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^4.17.21",
+    "@types/ioredis": "^5.0.0",
+    "@types/jest": "^29.5.12",
+    "@types/node-fetch": "^2.6.13",
+    "@types/supertest": "^6.0.3",
+    "jest": "^29.7.0",
+    "prisma": "6.15.0",
+    "ts-jest": "^29.4.1",
+    "tsx": "^4.20.6"
+  },
+  "packageManager": "pnpm@10.15.1"
+}

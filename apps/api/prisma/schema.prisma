@@ -1,0 +1,70 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id            String         @id @default(cuid())
+  email         String         @unique
+  createdAt     DateTime       @default(now())
+  accounts      SellerAccount[]
+  subscriptions Subscription[]  // inverse relation here
+}
+
+model SellerAccount {
+  id            String   @id @default(cuid())
+  userId        String
+  marketplace   String
+  sellerId      String
+  lwaRefreshTok String
+  roleArn       String?
+  createdAt     DateTime @default(now())
+  User          User     @relation(fields: [userId], references: [id])
+}
+
+model Product {
+  id         String   @id @default(cuid())
+  userId     String
+  asin       String?
+  sku        String?
+  title      String?
+  attributes Json
+  createdAt  DateTime @default(now())
+}
+
+model ListingVersion {
+  id          String   @id @default(cuid())
+  productId   String
+  status      String   // draft | published | rejected
+  title       String
+  bullets     String[]
+  description String
+  searchTerms String
+  compliance  Json
+  metrics     Json
+  createdAt   DateTime @default(now())
+}
+
+model AdIdea {
+  id        String   @id @default(cuid())
+  productId String
+  keywords  String[]
+  bids      Json
+  structure Json
+  createdAt DateTime @default(now())
+}
+
+model Subscription {
+  id        String   @id @default(cuid())
+  userId    String
+  plan      String
+  status    String
+  createdAt DateTime @default(now())
+
+  User      User     @relation(fields: [userId], references: [id]) // <-- add this
+}

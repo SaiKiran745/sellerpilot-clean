@@ -1,0 +1,17 @@
+{
+  "name": "sellerpilot",
+  "private": true,
+  "workspaces": [
+    "apps/api"
+  ],
+  "scripts": {
+    "build": "pnpm -r build",
+    "test": "pnpm -r test"
+  },
+  "devDependencies": {
+    "@vercel/node": "5.3.21"
+  },
+  "dependencies": {
+    "zod": "^3.25.76"
+  }
+}
