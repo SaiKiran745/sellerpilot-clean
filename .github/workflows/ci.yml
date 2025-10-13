@@ -17,16 +17,13 @@ jobs:
           node-version: '20'
           cache: 'pnpm'
 
-      # 👇 This installs pnpm on the runner (the missing piece)
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10
-          run_install: false
-
-      - name: Show versions
+      # 👇 enable corepack and activate a pnpm version
+      - name: Enable Corepack & activate pnpm
         run: |
-          node -v
+          corepack enable
+          corepack prepare pnpm@10.18.2 --activate
+          echo "PATH is $PATH"
+          which pnpm
           pnpm -v
 
       - name: Install deps
@@ -35,7 +32,7 @@ jobs:
       - name: Generate Prisma client
         run: pnpm --filter ./apps/api exec prisma generate
 
-      - name: Lint (non-blocking for now)
+      - name: Lint (non-blocking)
         run: pnpm run lint || (echo "lint failed; attempting --fix" && pnpm run lint -- --fix || true)
 
       - name: Typecheck (temp non-blocking)
