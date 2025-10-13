@@ -1,6 +1,16 @@
 import Head from "next/head";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
+// =====================
+// API base selection
+// =====================
+const DEFAULT_API = "http://127.0.0.1:4000";
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_URL && process.env.NEXT_PUBLIC_API_URL.trim() !== ""
+    ? process.env.NEXT_PUBLIC_API_URL
+    : DEFAULT_API;
+
+// Types
 type Variant = {
   title: string;
   bullets: string[];
@@ -13,13 +23,6 @@ type FeedExport = {
   schema_ok: boolean;
   schema_errors?: unknown[];
 };
-
-const DEFAULT_API = "http://127.0.0.1:4000";
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL &&
-  process.env.NEXT_PUBLIC_API_URL.trim() !== ""
-    ? process.env.NEXT_PUBLIC_API_URL
-    : DEFAULT_API;
 
 export default function Demo() {
   // Form state
@@ -38,7 +41,12 @@ export default function Demo() {
   const [profiles, setProfiles] = useState<any[]>([]);
   const [region, setRegion] = useState<"NA" | "EU" | "FE">("NA");
 
-  const apiUpHref = useMemo(() => `${API_BASE}/api/health`, []);
+  const apiUpHref = useMemo(() => `${API_BASE}/health`, [/* none */]);
+
+  // Warm up the API on page load (helps Render free plan)
+  useEffect(() => {
+    fetch(`${API_BASE}/health`).catch(() => {});
+  }, []);
 
   async function callGenerate() {
     setBusy(true);
@@ -58,9 +66,7 @@ export default function Demo() {
       });
       if (!genRes.ok) throw new Error(await genRes.text());
       const genJson = await genRes.json();
-      const v: Variant[] = Array.isArray(genJson?.variants)
-        ? genJson.variants
-        : [];
+      const v: Variant[] = Array.isArray(genJson?.variants) ? genJson.variants : [];
       setVariants(v);
 
       // 2) Save first variant for exporting
@@ -146,18 +152,11 @@ export default function Demo() {
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
           <div className="flex items-center gap-3">
             <div className="h-7 w-7 rounded-lg bg-amazon-orange" />
-            <span className="text-lg font-semibold tracking-tight">
-              SellerPilot
-            </span>
+            <span className="text-lg font-semibold tracking-tight">SellerPilot</span>
           </div>
           <div className="text-sm opacity-80">
             API:{" "}
-            <a
-              className="underline hover:opacity-100"
-              href={apiUpHref}
-              target="_blank"
-              rel="noreferrer"
-            >
+            <a className="underline hover:opacity-100" href={apiUpHref} target="_blank" rel="noreferrer">
               {API_BASE}
             </a>
           </div>
@@ -171,9 +170,7 @@ export default function Demo() {
             AI Listings & Amazon Ads — elegantly simple
           </h1>
           <p className="mt-3 max-w-2xl text-gray-600">
-            Minimal UI, clear actions, and Amazon-brand accents. Generate a
-            listing, validate the feed, and peek at Ads profiles — all from one
-            clean screen.
+            Minimal UI, clear actions, and Amazon-brand accents. Generate a listing, validate the feed, and peek at Ads profiles — all from one clean screen.
           </p>
         </div>
       </section>
@@ -184,95 +181,59 @@ export default function Demo() {
         <section className="card p-6 lg:col-span-2">
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-semibold">Generate Listing</h2>
-            <span className="text-xs text-gray-500">
-              {busy ? "Working…" : "Idle"}
-            </span>
+            <span className="text-xs text-gray-500">{busy ? "Working…" : "Idle"}</span>
           </div>
 
           <div className="mt-6 grid grid-cols-2 gap-4">
             <div>
               <label className="text-xs text-gray-500">Brand</label>
-              <input
-                className="input mt-1"
-                value={brand}
-                onChange={(e) => setBrand(e.target.value)}
-              />
+              <input className="input mt-1" value={brand} onChange={(e) => setBrand(e.target.value)} />
             </div>
             <div>
               <label className="text-xs text-gray-500">Product Name</label>
-              <input
-                className="input mt-1"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
+              <input className="input mt-1" value={name} onChange={(e) => setName(e.target.value)} />
             </div>
             <div>
               <label className="text-xs text-gray-500">Material</label>
-              <input
-                className="input mt-1"
-                value={material}
-                onChange={(e) => setMaterial(e.target.value)}
-              />
+              <input className="input mt-1" value={material} onChange={(e) => setMaterial(e.target.value)} />
             </div>
             <div>
               <label className="text-xs text-gray-500">Size</label>
-              <input
-                className="input mt-1"
-                value={size}
-                onChange={(e) => setSize(e.target.value)}
-              />
+              <input className="input mt-1" value={size} onChange={(e) => setSize(e.target.value)} />
             </div>
             <div className="col-span-2">
               <label className="text-xs text-gray-500">Category</label>
-              <input
-                className="input mt-1"
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-              />
+              <input className="input mt-1" value={category} onChange={(e) => setCategory(e.target.value)} />
             </div>
           </div>
 
           <div className="mt-6 flex items-center gap-3">
-            <button
-              disabled={busy}
-              onClick={callGenerate}
-              className="btn btn-primary"
-            >
+            <button disabled={busy} onClick={callGenerate} className="btn btn-primary">
               {busy ? "Generating…" : "Generate with AI"}
             </button>
             {listingVersionId && (
-              <span className="text-xs text-gray-500">
-                Saved ListingVersion: {listingVersionId}
-              </span>
+              <span className="text-xs text-gray-500">Saved ListingVersion: {listingVersionId}</span>
             )}
           </div>
 
           {/* Variants */}
           <div className="mt-6">
-            <h3 className="text-sm font-medium text-gray-700">
-              Variants ({variants.length})
-            </h3>
+            <h3 className="text-sm font-medium text-gray-700">Variants ({variants.length})</h3>
             {variants.length === 0 ? (
               <div className="mt-3 rounded-xl border border-dashed border-gray-300 p-8 text-center text-gray-500">
-                No variants yet — click{" "}
-                <span className="font-medium">Generate with AI</span>.
+                No variants yet — click <span className="font-medium">Generate with AI</span>.
               </div>
             ) : (
               <div className="mt-3 grid grid-cols-1 gap-4">
                 {variants.map((v, i) => (
-                  <div
-                    key={i}
-                    className="rounded-xl border border-gray-200 p-5 hover:shadow-sm transition"
-                  >
+                  <div key={i} className="rounded-xl border border-gray-200 p-5 hover:shadow-sm transition">
                     <div className="font-semibold">{v.title}</div>
                     <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-gray-700">
                       {v.bullets.map((b, j) => (
                         <li key={j}>{b}</li>
                       ))}
                     </ul>
-                    <p className="mt-2 text-sm text-gray-600">
-                      {v.description}
-                    </p>
+                    <p className="mt-2 text-sm text-gray-600">{v.description}</p>
                   </div>
                 ))}
               </div>
@@ -287,14 +248,8 @@ export default function Demo() {
           {/* Export Feed */}
           <div className="card p-6">
             <h2 className="text-xl font-semibold">Export Feed</h2>
-            <p className="mt-2 text-sm text-gray-600">
-              Validates JSON against Amazon’s Listings Feed v2 schema.
-            </p>
-            <button
-              disabled={busy}
-              onClick={callExport}
-              className="btn btn-primary mt-4 w-full"
-            >
+            <p className="mt-2 text-sm text-gray-600">Validates JSON against Amazon’s Listings Feed v2 schema.</p>
+            <button disabled={busy} onClick={callExport} className="btn btn-primary mt-4 w-full">
               {busy ? "Validating…" : "Export & Validate"}
             </button>
 
@@ -306,9 +261,7 @@ export default function Demo() {
                     {feed.schema_ok ? (
                       <span className="font-semibold text-green-600">OK</span>
                     ) : (
-                      <span className="font-semibold text-red-600">
-                        Invalid
-                      </span>
+                      <span className="font-semibold text-red-600">Invalid</span>
                     )}
                   </div>
                 </div>
@@ -322,25 +275,15 @@ export default function Demo() {
           {/* Amazon Ads */}
           <div className="card p-6">
             <h2 className="text-xl font-semibold">Amazon Ads</h2>
-            <p className="mt-2 text-sm text-gray-600">
-              Check ad profiles for a region.
-            </p>
+            <p className="mt-2 text-sm text-gray-600">Check ad profiles for a region.</p>
 
             <div className="mt-3 flex items-center gap-2">
-              <select
-                className="input"
-                value={region}
-                onChange={(e) => setRegion(e.target.value as any)}
-              >
+              <select className="input" value={region} onChange={(e) => setRegion(e.target.value as any)}>
                 <option value="NA">NA</option>
                 <option value="EU">EU</option>
                 <option value="FE">FE</option>
               </select>
-              <button
-                disabled={busy}
-                onClick={callProfiles}
-                className="btn btn-primary"
-              >
+              <button disabled={busy} onClick={callProfiles} className="btn btn-primary">
                 {busy ? "Checking…" : "Check Profiles"}
               </button>
             </div>
@@ -354,10 +297,7 @@ export default function Demo() {
               ) : (
                 <ul className="mt-2 space-y-2">
                   {profiles.map((p, i) => (
-                    <li
-                      key={i}
-                      className="rounded-xl border border-gray-200 p-3 text-sm"
-                    >
+                    <li key={i} className="rounded-xl border border-gray-200 p-3 text-sm">
                       {JSON.stringify(p)}
                     </li>
                   ))}
@@ -371,8 +311,7 @@ export default function Demo() {
       {/* Footer */}
       <footer className="bg-amazon-cloud">
         <div className="mx-auto max-w-6xl px-6 py-8 text-center text-xs text-gray-600">
-          © {new Date().getFullYear()} SellerPilot — minimal, focused, fast.
-          Colors inspired by Amazon.
+          © {new Date().getFullYear()} SellerPilot — minimal, focused, fast. Colors inspired by Amazon.
         </div>
       </footer>
     </>
