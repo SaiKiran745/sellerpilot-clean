@@ -2,18 +2,24 @@ import { Router } from "express";
 import { z } from "zod";
 import fetch from "node-fetch";
 import { prisma } from "../lib/prisma";
-const LWAOk = z.object({
-  access_token: z.string(),
-  expires_in: z.number().optional(),
-}).passthrough();
 
-const LWAErr = z.object({
-  error_description: z.string().optional(),
-  error: z.string().optional(),
-}).passthrough();
+const LWAOk = z
+  .object({
+    access_token: z.string(),
+    expires_in: z.number().optional(),
+  })
+  .passthrough();
+
+const LWAErr = z
+  .object({
+    error_description: z.string().optional(),
+    error: z.string().optional(),
+  })
+  .passthrough();
 
 type LWAOkT = z.infer<typeof LWAOk>;
 type LWAErrT = z.infer<typeof LWAErr>;
+
 const router = Router();
 
 type Region = "NA" | "EU" | "FE";
@@ -47,15 +53,18 @@ async function refreshAdsAccessToken(refreshToken: string) {
     body,
   });
 
-  const data = await resp.json();
-  if (!resp.ok || !data.access_token) {
-    const msg =
-      typeof data?.error_description === "string"
-        ? data.error_description
-        : "Token refresh failed";
+  const raw: unknown = await resp.json().catch(() => ({}));
+
+  if (!resp.ok) {
+    const errParsed = LWAErr.safeParse(raw);
+    const msg = errParsed.success
+      ? errParsed.data.error_description ?? errParsed.data.error ?? "Token refresh failed"
+      : "Token refresh failed";
     throw new Error(msg);
   }
-  return data.access_token as string;
+
+  const ok: LWAOkT = LWAOk.parse(raw);
+  return ok.access_token;
 }
 
 router.get("/ads/campaigns", async (req, res) => {
@@ -80,7 +89,8 @@ router.get("/ads/campaigns", async (req, res) => {
     if (!refreshTok) {
       return res.status(400).json({
         error: "No stored refresh token",
-        hint: "Re-run /api/auth/amazon/init and complete consent, or pass x-refresh-token header.",
+        hint:
+          "Re-run /api/auth/amazon/init and complete consent, or pass x-refresh-token header.",
       });
     }
 
@@ -106,10 +116,8 @@ router.get("/ads/campaigns", async (req, res) => {
       },
     });
 
-    // 200 => campaigns array (possibly empty)
-    // 401/403 or 429 => show body for debugging
     const bodyText = await r.text();
-    let body: any;
+    let body: unknown;
     try {
       body = JSON.parse(bodyText);
     } catch {
