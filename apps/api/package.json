@@ -13,7 +13,7 @@
     "dev": "tsx src/server.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "postinstall": "prisma generate",
-    "start": "pnpm exec prisma migrate deploy && node dist/server.js",
+    "start": "pnpm exec prisma db push && node dist/server.js",
     "test": "jest"
   },
   "dependencies": {
