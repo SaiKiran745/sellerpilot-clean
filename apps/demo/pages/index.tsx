@@ -54,26 +54,29 @@ export default function Demo() {
     setFeed(null);
     setListingVersionId(null);
     try {
-      // 1) Generate
-      const genBody = {
-        attributes: { brand, name, material, size },
-        category,
-      };
-      const genRes = await fetch(`${API_BASE}/api/listings/generate`, {
+      const genBody = { attributes: { brand, name, material, size }, category };
+  
+      const res = await fetch(`${API_BASE}/api/listings/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        mode: "cors",
         body: JSON.stringify(genBody),
       });
-      if (!genRes.ok) throw new Error(await genRes.text());
-      const genJson = await genRes.json();
+  
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`API ${res.status}: ${text}`);
+      }
+  
+      const genJson = await res.json();
       const v: Variant[] = Array.isArray(genJson?.variants) ? genJson.variants : [];
       setVariants(v);
-
-      // 2) Save first variant for exporting
+  
       if (v[0]) {
         const saveRes = await fetch(`${API_BASE}/api/listings/save-version`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          mode: "cors",
           body: JSON.stringify({
             productId: "SKU-DEMO",
             status: "draft",
@@ -87,16 +90,23 @@ export default function Demo() {
             compliance: { flags: [] },
           }),
         });
-        if (!saveRes.ok) throw new Error(await saveRes.text());
+  
+        if (!saveRes.ok) {
+          const text = await saveRes.text();
+          throw new Error(`Save ${saveRes.status}: ${text}`);
+        }
+  
         const saved = await saveRes.json();
         setListingVersionId(saved.id);
       }
     } catch (e: any) {
-      setError(e?.message ?? "Failed to generate");
+      // Show the true error (CORS/network/server)
+      setError(e?.message ?? String(e));
     } finally {
       setBusy(false);
     }
   }
+  
 
   async function callExport() {
     if (!listingVersionId) {
