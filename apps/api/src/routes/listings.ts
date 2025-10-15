@@ -3,7 +3,6 @@ import { Prisma } from "@prisma/client";
 import { Router } from "express";
 import { z } from "zod";
 
-
 import {
   GenerateListingInput,
   ValidateListingInput,
@@ -11,23 +10,21 @@ import {
 } from "../types";
 
 import { validateAll } from "../lib/compliance";
-import { generateListingVariants } from "../ai/service"; // <-- REAL generator
+import { generateListingVariants } from "../ai/service";
 
 export const listingsRouter = Router();
 
-/* ---------------- PURE endpoints (no DB) ---------------- */
+/* ------------------------------------------------
+ * PURE endpoints (NO DB) — always work
+ * ----------------------------------------------*/
 
 listingsRouter.post("/generate", async (req, res, next) => {
   try {
     const input = GenerateListingInput.parse(req.body);
-
-    console.log(
-      "[/generate] using",
-      process.env.OPENAI_API_KEY ? "OPENAI" : "MOCK",
-    );
+    console.log("[/generate] using", process.env.OPENAI_API_KEY ? "OPENAI" : "MOCK");
     const variants = await generateListingVariants(input);
 
-    // Validate the result shape one last time before returning
+    // Validate the result shape before returning
     const parsed = z.array(ListingVariantSchema).parse(variants);
     res.json({ variants: parsed });
   } catch (err) {
@@ -49,7 +46,28 @@ listingsRouter.post("/validate", async (req, res, next) => {
   }
 });
 
-/* ---------------- DB endpoints (lazy-load Prisma) ---------------- */
+/* ------------------------------------------------
+ * Helper: assert DB is reachable (friendly 503)
+ * ----------------------------------------------*/
+async function assertDbOnline(prisma: any) {
+  try {
+    // lightweight Postgres ping
+    await prisma.$queryRaw`SELECT 1`;
+  } catch (e: any) {
+    const hint =
+      "Database is not reachable. On Render, use Neon **pooled** URL with '?sslmode=require' OR use Render Postgres. " +
+      "If schema exists, baseline or run migrations.";
+    const msg = e?.message || String(e);
+    const details = `${msg}\n${hint}`;
+    const err: any = new Error(details);
+    err.status = 503;
+    throw err;
+  }
+}
+
+/* ------------------------------------------------
+ * DB endpoints — graceful errors if DB is down
+ * ----------------------------------------------*/
 
 const SaveListingVersionPayload = z.object({
   productId: z.string().min(1),
@@ -68,7 +86,9 @@ listingsRouter.post("/save-version", async (req, res, next) => {
   try {
     const payload = SaveListingVersionPayload.parse(req.body);
 
-    const { prisma } = await import("../lib/prisma"); // lazy
+    const { prisma } = await import("../lib/prisma"); // lazy import
+    await assertDbOnline(prisma);
+
     const created = await prisma.listingVersion.create({
       data: {
         productId: payload.productId,
@@ -95,7 +115,13 @@ listingsRouter.post("/save-version", async (req, res, next) => {
     });
 
     res.status(201).json(created);
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.status === 503) {
+      return res.status(503).json({
+        error: "DB unavailable",
+        details: err.message,
+      });
+    }
     next(err);
   }
 });
@@ -103,11 +129,16 @@ listingsRouter.post("/save-version", async (req, res, next) => {
 listingsRouter.get("/version/:id", async (req, res, next) => {
   try {
     const id = z.string().min(1).parse(req.params.id);
-    const { prisma } = await import("../lib/prisma"); // lazy
+    const { prisma } = await import("../lib/prisma");
+    await assertDbOnline(prisma);
+
     const lv = await prisma.listingVersion.findUnique({ where: { id } });
     if (!lv) return res.status(404).json({ error: "Not Found" });
     res.json(lv);
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.status === 503) {
+      return res.status(503).json({ error: "DB unavailable", details: err.message });
+    }
     next(err);
   }
 });
@@ -121,20 +152,17 @@ listingsRouter.post("/publish", async (req, res, next) => {
     });
     const input = PublishPayload.parse(req.body);
 
-    const { prisma } = await import("../lib/prisma"); // lazy
+    const { prisma } = await import("../lib/prisma");
+    await assertDbOnline(prisma);
+
     const [account, version] = await Promise.all([
       prisma.sellerAccount.findUnique({ where: { id: input.accountId } }),
-      prisma.listingVersion.findUnique({
-        where: { id: input.listingVersionId },
-      }),
+      prisma.listingVersion.findUnique({ where: { id: input.listingVersionId } }),
     ]);
-    if (!account)
-      return res.status(404).json({ error: "SellerAccount not found" });
-    if (!version)
-      return res.status(404).json({ error: "ListingVersion not found" });
+    if (!account) return res.status(404).json({ error: "SellerAccount not found" });
+    if (!version) return res.status(404).json({ error: "ListingVersion not found" });
 
-    // If you don't have a queue yet, you can later replace this with a direct SP-API call.
-    const { addPublishJob } = await import("../queue"); // lazy
+    const { addPublishJob } = await import("../queue");
     const job = await addPublishJob({
       accountId: input.accountId,
       listingVersionId: input.listingVersionId,
@@ -142,8 +170,12 @@ listingsRouter.post("/publish", async (req, res, next) => {
     });
 
     res.json({ enqueued: true, jobId: String(job.id) });
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.status === 503) {
+      return res.status(503).json({ error: "DB unavailable", details: err.message });
+    }
     next(err);
   }
 });
+
 export default listingsRouter;
