@@ -1,16 +1,18 @@
 import Head from "next/head";
 import { useEffect, useMemo, useState } from "react";
 
-// =====================
-// API base selection
-// =====================
+/* =====================
+   API base selection
+   ===================== */
 const DEFAULT_API = "http://127.0.0.1:4000";
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL && process.env.NEXT_PUBLIC_API_URL.trim() !== ""
     ? process.env.NEXT_PUBLIC_API_URL
     : DEFAULT_API;
 
-// Types
+/* =====================
+   Types
+   ===================== */
 type Variant = {
   title: string;
   bullets: string[];
@@ -24,30 +26,55 @@ type FeedExport = {
   schema_errors?: unknown[];
 };
 
+type AdsProfile = {
+  profileId: number | string;
+  countryCode?: string;
+  currencyCode?: string;
+  timezone?: string;
+  accountInfo?: {
+    marketplaceStringId?: string;
+    id?: string;
+    type?: string;
+    name?: string;
+    validPaymentMethod?: boolean;
+  };
+};
+
 export default function Demo() {
-  // Form state
+  /* =====================
+     Form state
+     ===================== */
   const [brand, setBrand] = useState("NOVAWARE");
   const [name, setName] = useState("ChefPro Pan");
   const [material, setMaterial] = useState("Tri-ply steel");
   const [size, setSize] = useState("28cm");
   const [category, setCategory] = useState("Kitchen & Dining");
 
-  // Results + UI
+  /* =====================
+     Results + UI state
+     ===================== */
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [variants, setVariants] = useState<Variant[]>([]);
   const [listingVersionId, setListingVersionId] = useState<string | null>(null);
   const [feed, setFeed] = useState<FeedExport | null>(null);
-  const [profiles, setProfiles] = useState<any[]>([]);
-  const [region, setRegion] = useState<"NA" | "EU" | "FE">("NA");
 
-  const apiUpHref = useMemo(() => `${API_BASE}/health`, [/* none */]);
+  /* ----- Ads UI state ----- */
+  const [region, setRegion] = useState<"NA" | "EU" | "FE">("NA");
+  const [profiles, setProfiles] = useState<AdsProfile[]>([]);
+  const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
+  const [campaigns, setCampaigns] = useState<any[] | null>(null);
+
+  const apiUpHref = useMemo(() => `${API_BASE}/api/health`, []);
 
   // Warm up the API on page load (helps Render free plan)
   useEffect(() => {
-    fetch(`${API_BASE}/health`).catch(() => {});
+    fetch(`${API_BASE}/api/health`).catch(() => {});
   }, []);
 
+  /* =====================
+     Generate -> Save Version
+     ===================== */
   async function callGenerate() {
     setBusy(true);
     setError(null);
@@ -55,23 +82,24 @@ export default function Demo() {
     setListingVersionId(null);
     try {
       const genBody = { attributes: { brand, name, material, size }, category };
-  
+
       const res = await fetch(`${API_BASE}/api/listings/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         mode: "cors",
         body: JSON.stringify(genBody),
       });
-  
+
       if (!res.ok) {
         const text = await res.text();
         throw new Error(`API ${res.status}: ${text}`);
       }
-  
+
       const genJson = await res.json();
       const v: Variant[] = Array.isArray(genJson?.variants) ? genJson.variants : [];
       setVariants(v);
-  
+
+      // Save first variant for exporting
       if (v[0]) {
         const saveRes = await fetch(`${API_BASE}/api/listings/save-version`, {
           method: "POST",
@@ -90,24 +118,25 @@ export default function Demo() {
             compliance: { flags: [] },
           }),
         });
-  
+
         if (!saveRes.ok) {
           const text = await saveRes.text();
           throw new Error(`Save ${saveRes.status}: ${text}`);
         }
-  
+
         const saved = await saveRes.json();
         setListingVersionId(saved.id);
       }
     } catch (e: any) {
-      // Show the true error (CORS/network/server)
       setError(e?.message ?? String(e));
     } finally {
       setBusy(false);
     }
   }
-  
 
+  /* =====================
+     Export & Validate
+     ===================== */
   async function callExport() {
     if (!listingVersionId) {
       setError("Generate first — no saved listingVersionId.");
@@ -132,19 +161,60 @@ export default function Demo() {
     }
   }
 
+  /* =====================
+     Amazon Ads — OAuth + Profiles + Campaigns
+     ===================== */
+  function connectAds() {
+    // Starts the LWA flow on API, returns to /api/auth/amazon/callback
+    window.location.href = `${API_BASE}/api/auth/amazon/init?type=ads&region=${region}`;
+  }
+
   async function callProfiles() {
     setBusy(true);
     setError(null);
     setProfiles([]);
+    setSelectedProfileId(null);
+    setCampaigns(null);
     try {
       const res = await fetch(`${API_BASE}/api/ads/profiles?region=${region}`, {
-        headers: { "x-user-id": "demo-user" },
+        headers: { "x-user-id": "demo-user" }, // demo header your API supports
       });
       if (!res.ok) throw new Error(await res.text());
       const json = await res.json();
-      setProfiles(Array.isArray(json?.profiles) ? json.profiles : []);
+      const list: AdsProfile[] = Array.isArray(json?.profiles) ? json.profiles : [];
+      setProfiles(list);
+      if (list.length === 1 && list[0].profileId) {
+        setSelectedProfileId(String(list[0].profileId));
+      }
     } catch (e: any) {
       setError(e?.message ?? "Profiles call failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function callCampaigns() {
+    if (!selectedProfileId) {
+      setError("Select a profile first.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setCampaigns(null);
+    try {
+      const url = `${API_BASE}/api/ads/campaigns?region=${region}&profileId=${encodeURIComponent(
+        selectedProfileId,
+      )}`;
+      const res = await fetch(url, {
+        headers: { "x-user-id": "demo-user" }, // same user your server expects
+      });
+      const text = await res.text();
+      if (!res.ok) throw new Error(text);
+      const json = JSON.parse(text);
+      // campaigns can be array or object depending on Ads API; normalize to array-ish
+      setCampaigns(Array.isArray(json?.campaigns) ? json.campaigns : [json?.campaigns ?? {}]);
+    } catch (e: any) {
+      setError(e?.message ?? "Campaigns call failed");
     } finally {
       setBusy(false);
     }
@@ -180,7 +250,8 @@ export default function Demo() {
             AI Listings & Amazon Ads — elegantly simple
           </h1>
           <p className="mt-3 max-w-2xl text-gray-600">
-            Minimal UI, clear actions, and Amazon-brand accents. Generate a listing, validate the feed, and peek at Ads profiles — all from one clean screen.
+            Minimal UI, clear actions, and Amazon-brand accents. Generate a listing, validate the feed, and peek at Ads profiles — all from one
+            clean screen.
           </p>
         </div>
       </section>
@@ -285,9 +356,11 @@ export default function Demo() {
           {/* Amazon Ads */}
           <div className="card p-6">
             <h2 className="text-xl font-semibold">Amazon Ads</h2>
-            <p className="mt-2 text-sm text-gray-600">Check ad profiles for a region.</p>
+            <p className="mt-2 text-sm text-gray-600">Connect and view ad profiles & campaigns.</p>
 
+            {/* Connect */}
             <div className="mt-3 flex items-center gap-2">
+              <button onClick={connectAds} className="btn">Connect Amazon Ads</button>
               <select className="input" value={region} onChange={(e) => setRegion(e.target.value as any)}>
                 <option value="NA">NA</option>
                 <option value="EU">EU</option>
@@ -298,6 +371,7 @@ export default function Demo() {
               </button>
             </div>
 
+            {/* Profiles */}
             <div className="mt-4">
               <h3 className="text-sm font-medium text-gray-700">Profiles</h3>
               {profiles.length === 0 ? (
@@ -306,12 +380,48 @@ export default function Demo() {
                 </div>
               ) : (
                 <ul className="mt-2 space-y-2">
-                  {profiles.map((p, i) => (
-                    <li key={i} className="rounded-xl border border-gray-200 p-3 text-sm">
-                      {JSON.stringify(p)}
-                    </li>
-                  ))}
+                  {profiles.map((p, i) => {
+                    const pid = String(p.profileId);
+                    const label =
+                      p.accountInfo?.name
+                        ? `${p.accountInfo.name} (${pid})`
+                        : `${pid} — ${p.countryCode ?? ""}`;
+                    return (
+                      <li key={i} className="rounded-xl border border-gray-200 p-3 text-sm flex items-center justify-between">
+                        <label className="flex items-center gap-2">
+                          <input
+                            type="radio"
+                            name="profile"
+                            value={pid}
+                            checked={selectedProfileId === pid}
+                            onChange={() => setSelectedProfileId(pid)}
+                          />
+                          <span>{label}</span>
+                        </label>
+                        <span className="text-xs text-gray-500">
+                          {p.currencyCode ?? ""} • {p.timezone ?? ""}
+                        </span>
+                      </li>
+                    );
+                  })}
                 </ul>
+              )}
+            </div>
+
+            {/* Campaigns */}
+            <div className="mt-4">
+              <button
+                disabled={busy || !selectedProfileId}
+                onClick={callCampaigns}
+                className="btn w-full"
+              >
+                {busy ? "Loading Campaigns…" : selectedProfileId ? "View Campaigns" : "Select a profile"}
+              </button>
+
+              {campaigns && (
+                <pre className="mt-3 max-h-64 overflow-auto rounded-xl bg-gray-50 p-3 text-xs">
+                  {JSON.stringify(campaigns, null, 2)}
+                </pre>
               )}
             </div>
           </div>
