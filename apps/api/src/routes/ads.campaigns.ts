@@ -1,18 +1,19 @@
+// apps/api/src/routes/ads.campaigns.ts
 import { Router } from "express";
 import fetch from "node-fetch";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 
-/** Regions & hosts */
 type Region = "NA" | "EU" | "FE";
 const regionSchema = z.enum(["NA", "EU", "FE"]);
+const profileSchema = z.string().min(1, "profileId is required");
+
 const ADS_BASE: Record<Region, string> = {
   NA: "https://advertising-api.amazon.com",
   EU: "https://advertising-api-eu.amazon.com",
   FE: "https://advertising-api-fe.amazon.com",
 };
 
-/** LWA token response shapes */
 const LWAOk = z
   .object({
     access_token: z.string(),
@@ -30,12 +31,8 @@ const LWAErr = z
 
 const TokenResp = z.union([LWAOk, LWAErr]);
 
-/** Inputs */
-const profileSchema = z.string().min(1, "profileId is required");
-
 const router = Router();
 
-/** Exchange refresh token → access token */
 async function refreshAdsAccessToken(refreshToken: string) {
   const tokenUrl =
     process.env.AMZ_ADS_TOKEN_URL || "https://api.amazon.com/auth/o2/token";
@@ -57,25 +54,20 @@ async function refreshAdsAccessToken(refreshToken: string) {
 
   const raw = await resp.json().catch(() => ({}));
   const parsed = TokenResp.safeParse(raw);
-
-  if (!parsed.success) {
-    throw new Error("Token endpoint returned unexpected payload");
-  }
-
-  const v = parsed.data;
-  if (!("access_token" in v)) {
+  if (!parsed.success || !("access_token" in parsed.data)) {
     const msg =
-      (v as z.infer<typeof LWAErr>).error_description ||
-      (v as any).error ||
+      (parsed.success && parsed.data.error_description) ||
+      (parsed.success && (parsed.data as any).error) ||
       "Token refresh failed";
     throw new Error(String(msg));
   }
-  return (v as z.infer<typeof LWAOk>).access_token;
+
+  return (parsed.data as z.infer<typeof LWAOk>).access_token;
 }
 
 /**
  * GET /api/ads/campaigns?region=NA&profileId=123
- * (Mounted under /api/ads → the route path here is just "/campaigns")
+ * Mounted under /api/ads → path here remains "/campaigns".
  */
 router.get("/campaigns", async (req, res) => {
   try {
@@ -84,16 +76,16 @@ router.get("/campaigns", async (req, res) => {
     const region = regionSchema.parse(req.query.region ?? "NA");
     const profileId = profileSchema.parse(String(req.query.profileId || ""));
 
-    // Prefer explicit header (manual testing)
+    // Prefer explicit header for manual tests
     let refreshTok = req.header("x-refresh-token") || undefined;
 
-    // Otherwise read most recent refresh token for user
+    // Otherwise load latest refresh token for user
     if (!refreshTok) {
       const account = await prisma.sellerAccount.findFirst({
         where: {
           userId,
-          // ✅ Correct Prisma filter for "not null"
-          lwaRefreshTok: { not: null },
+          // IMPORTANT: field is non-nullable → filter for non-empty string
+          lwaRefreshTok: { not: "" },
         },
         orderBy: { createdAt: "desc" },
         select: { lwaRefreshTok: true },
@@ -104,11 +96,11 @@ router.get("/campaigns", async (req, res) => {
     if (!refreshTok) {
       return res.status(400).json({
         error: "No stored refresh token",
-        hint: "Click Connect Amazon Ads and complete consent OR send x-refresh-token header.",
+        hint: "Click Connect Amazon Ads and finish consent, or send x-refresh-token header.",
       });
     }
 
-    // Refresh access token
+    // Exchange refresh → access
     let accessToken: string;
     try {
       accessToken = await refreshAdsAccessToken(refreshTok);
@@ -119,7 +111,7 @@ router.get("/campaigns", async (req, res) => {
       });
     }
 
-    // Call Sponsored Display campaigns (switch to /v2/sp/campaigns if needed)
+    // Sponsored Display campaigns (switch to /v2/sp/campaigns for SP)
     const api = ADS_BASE[region];
     const r = await fetch(`${api}/sd/campaigns`, {
       headers: {
