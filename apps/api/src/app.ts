@@ -22,7 +22,7 @@ const ALLOW_LIST = [
   "http://127.0.0.1:3000",
   "http://localhost:3010",
   "http://127.0.0.1:3010",
-  "https://sellerpilot.co.in",
+  "https://sellerpilot.in",
   "https://sellerpilot-clean-demo.vercel.app",
   // Vercel preview URLs (any branch build)
   // e.g. sellerpilot-clean-demo-git-main-*.vercel.app
