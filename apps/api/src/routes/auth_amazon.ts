@@ -1,154 +1,120 @@
 // apps/api/src/routes/auth_amazon.ts
 import { Router } from "express";
+import fetch from "node-fetch";
+import { z } from "zod";
 import { prisma } from "../lib/prisma";
 
-const authAmazonRouter = Router();
+const router = Router();
 
-/**
- * ENV needed:
- *  - ADSAPI_CLIENT_ID
- *  - ADSAPI_CLIENT_SECRET
- *  - AMZ_ADS_REDIRECT_URI  (must be whitelisted in LwA > Web Settings)
- */
-const CLIENT_ID = process.env.ADSAPI_CLIENT_ID ?? "";
-const CLIENT_SECRET = process.env.ADSAPI_CLIENT_SECRET ?? "";
-const REDIRECT_URI = process.env.AMZ_ADS_REDIRECT_URI ?? "";
+// ---- Config & helpers ----
+const CLIENT_ID = process.env.ADSAPI_CLIENT_ID!;
+const CLIENT_SECRET = process.env.ADSAPI_CLIENT_SECRET!;
+const REDIRECT_URI =
+  process.env.AMZ_ADS_REDIRECT_URI || "https://api.sellerpilot.in/api/auth/amazon/callback";
 
-if (!CLIENT_ID || !CLIENT_SECRET || !REDIRECT_URI) {
-  // Safe to log once at boot; route still exists but will return 500 on init
-  console.warn(
-    "[auth_amazon] Missing one of ADSAPI_CLIENT_ID / ADSAPI_CLIENT_SECRET / AMZ_ADS_REDIRECT_URI",
-  );
+const TOKEN_URL = process.env.AMZ_ADS_TOKEN_URL || "https://api.amazon.com/auth/o2/token";
+
+// Minimal scopes for Ads API; add more if needed later
+const ADS_SCOPES = [
+  "cpc_advertising:campaign_management",
+  "cpc_advertising:profile_management",
+].join(" ");
+
+// Encode small state payload
+function encodeState(obj: Record<string, any>) {
+  return Buffer.from(JSON.stringify(obj), "utf8").toString("base64url");
 }
-
-/** Small helper to base64url encode/decode JSON state safely */
-const encodeState = (obj: unknown) =>
-  Buffer.from(JSON.stringify(obj)).toString("base64url");
-const decodeState = (s?: string | null) => {
+function decodeState(s: string | undefined) {
   if (!s) return {};
   try {
     return JSON.parse(Buffer.from(s, "base64url").toString("utf8"));
   } catch {
     return {};
   }
-};
+}
 
-/**
- * Step 1: send user to Amazon consent.
- * GET /api/auth/amazon/init?userId=demo-user
- */
-authAmazonRouter.get("/init", (req, res) => {
-  if (!CLIENT_ID || !REDIRECT_URI) {
-    return res
-      .status(500)
-      .json({ error: "Server not configured for Ads OAuth (envs missing)" });
-  }
+// ---- 1) INIT: send user to Amazon consent in a NEW TAB ----
+router.get("/init", (req, res) => {
+  const userId = (req as any).userId || req.header("x-user-id") || "demo-user";
+  const region = String(req.query.region || "NA"); // optional FYI
+  // Allow frontend to specify where to land after callback; default to your site
+  const returnTo =
+    (req.query.returnTo as string) ||
+    process.env.APP_RETURN_TO ||
+    "https://sellerpilot.in";
 
-  const userId = (req.query.userId as string) || "demo-user";
-  const state = encodeState({ t: Date.now(), userId });
-  const scope = encodeURIComponent("advertising::campaign_management");
+  const state = encodeState({ u: userId, r: returnTo, g: region });
 
-  const authorizeUrl =
-    `https://www.amazon.com/ap/oa?client_id=${encodeURIComponent(CLIENT_ID)}` +
-    `&response_type=code` +
-    `&scope=${scope}` +
-    `&redirect_uri=${encodeURIComponent(REDIRECT_URI)}` +
-    `&state=${encodeURIComponent(state)}`;
+  // Amazon Login with Amazon (LWA) authorize endpoint
+  const authURL = new URL("https://www.amazon.com/ap/oa");
+  authURL.searchParams.set("client_id", CLIENT_ID);
+  authURL.searchParams.set("scope", ADS_SCOPES);
+  authURL.searchParams.set("response_type", "code");
+  authURL.searchParams.set("redirect_uri", REDIRECT_URI);
+  authURL.searchParams.set("state", state);
 
-  // You can also res.json({ authorizeUrl }); but redirect feels nicer:
-  return res.redirect(authorizeUrl);
+  return res.redirect(authURL.toString());
 });
 
-/**
- * Step 2: OAuth callback (Amazon redirects here)
- * GET /api/auth/amazon/callback?code=...&state=...
- * Exchanges code -> access + refresh token, stores refresh in SellerAccount.
- */
-authAmazonRouter.get("/callback", async (req, res) => {
+// ---- 2) CALLBACK: exchange code → refresh token, store, and redirect back ----
+router.get("/callback", async (req, res) => {
   try {
-    const { code } = req.query as { code?: string };
-    const state = decodeState(req.query.state as string | undefined);
-    const userId = (state as any).userId || "demo-user";
+    const code = z.string().min(1).parse(req.query.code);
+    const stateStr = (req.query.state as string) || "";
+    const state = decodeState(stateStr) as { u?: string; r?: string; g?: string };
+    const userId = state.u || "demo-user";
+    const returnTo =
+      state.r || process.env.APP_RETURN_TO || "https://sellerpilot.in";
 
-    if (!code) {
-      return res.status(400).send("Missing ?code");
-    }
-    if (!CLIENT_ID || !CLIENT_SECRET || !REDIRECT_URI) {
-      return res.status(500).send("Server missing OAuth env configuration");
-    }
+    // Exchange authorization_code → access/refresh token
+    const body = new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      client_id: CLIENT_ID,
+      client_secret: CLIENT_SECRET,
+      redirect_uri: REDIRECT_URI,
+    });
 
-    // Exchange auth code for tokens
-    const tokenResp = await fetch("https://api.amazon.com/auth/o2/token", {
+    const tokenResp = await fetch(TOKEN_URL, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body:
-        `grant_type=authorization_code` +
-        `&code=${encodeURIComponent(code)}` +
-        `&redirect_uri=${encodeURIComponent(REDIRECT_URI)}` +
-        `&client_id=${encodeURIComponent(CLIENT_ID)}` +
-        `&client_secret=${encodeURIComponent(CLIENT_SECRET)}`,
+      body,
     });
 
-    if (!tokenResp.ok) {
-      const txt = await tokenResp.text();
-      console.error(
-        "[auth_amazon] token exchange failed:",
-        tokenResp.status,
-        txt,
-      );
-      return res.status(502).send("Token exchange failed with Amazon");
+    const json = await tokenResp.json().catch(() => ({}));
+    if (!tokenResp.ok || !json?.refresh_token) {
+      const errMsg =
+        json?.error_description || json?.error || "Token exchange failed";
+      // Land back on your app with the error visible in the UI
+      const url = new URL(returnTo);
+      url.searchParams.set("ads_connected", "0");
+      url.searchParams.set("error", String(errMsg));
+      return res.redirect(url.toString());
     }
 
-    const tokens = (await tokenResp.json()) as {
-      access_token: string;
-      refresh_token: string;
-      token_type: "bearer";
-      expires_in: number; // seconds
-    };
-
-    if (!tokens.refresh_token) {
-      console.error("[auth_amazon] no refresh_token in response");
-      return res.status(502).send("No refresh token from Amazon");
-    }
-
-    // Ensure a minimal User exists (adjust fields to your schema)
-    await prisma.user.upsert({
-      where: { id: userId },
-      update: {},
-      create: { id: userId, email: `${userId}@local.test` },
+    // Save/Upsert SellerAccount for this user
+    await prisma.sellerAccount.upsert({
+      where: { userId }, // if you have a different unique constraint, adjust it
+      update: { lwaRefreshTok: json.refresh_token as string },
+      create: {
+        userId,
+        lwaRefreshTok: json.refresh_token as string,
+        // add any other columns your schema requires
+      },
     });
 
-    // Look up SellerAccount by relation (NOT by scalar userId)
-    const existing = await prisma.sellerAccount.findFirst({
-      where: { User: { id: userId } },
-    });
-
-    if (!existing) {
-      await prisma.sellerAccount.create({
-        data: {
-          marketplace: "NA", // placeholder until you know the real one
-          sellerId: "UNKNOWN", // placeholder; Ads OAuth doesn’t give sellerId
-          lwaRefreshTok: tokens.refresh_token,
-          User: { connect: { id: userId } },
-        },
-      });
-    } else {
-      await prisma.sellerAccount.update({
-        where: { id: existing.id },
-        data: { lwaRefreshTok: tokens.refresh_token },
-      });
-    }
-
-    // Simple confirmation for local dev
-    return res.send(
-      `<h3>Amazon Ads OAuth success</h3>
-       <p>Stored refresh token for user: <b>${userId}</b>.</p>
-       <p>You can now call <code>/api/ads/profiles?region=NA</code> from your terminal.</p>`,
+    // Success → back to your site (this page can show a green “Connected”)
+    const url = new URL(returnTo);
+    url.searchParams.set("ads_connected", "1");
+    return res.redirect(url.toString());
+  } catch (err: any) {
+    const url = new URL(
+      process.env.APP_RETURN_TO || "https://sellerpilot.in",
     );
-  } catch (err) {
-    console.error("[auth_amazon] callback error", err);
-    return res.status(500).send("Internal error in Ads OAuth callback");
+    url.searchParams.set("ads_connected", "0");
+    url.searchParams.set("error", String(err?.message || err));
+    return res.redirect(url.toString());
   }
 });
 
-export default authAmazonRouter;
+export default router;
