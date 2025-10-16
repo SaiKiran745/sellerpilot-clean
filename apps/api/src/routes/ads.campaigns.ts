@@ -37,7 +37,8 @@ const router = Router();
 
 /** Exchange refresh token → access token */
 async function refreshAdsAccessToken(refreshToken: string) {
-  const tokenUrl = process.env.AMZ_ADS_TOKEN_URL || "https://api.amazon.com/auth/o2/token";
+  const tokenUrl =
+    process.env.AMZ_ADS_TOKEN_URL || "https://api.amazon.com/auth/o2/token";
   const clientId = process.env.ADSAPI_CLIENT_ID!;
   const clientSecret = process.env.ADSAPI_CLIENT_SECRET!;
 
@@ -58,12 +59,15 @@ async function refreshAdsAccessToken(refreshToken: string) {
   const parsed = TokenResp.safeParse(raw);
 
   if (!parsed.success) {
-    throw new Error(`Token endpoint returned unexpected payload`);
+    throw new Error("Token endpoint returned unexpected payload");
   }
 
   const v = parsed.data;
-  if (!resp.ok || !("access_token" in v)) {
-    const msg = (v as z.infer<typeof LWAErr>).error_description || (v as any).error || "Token refresh failed";
+  if (!("access_token" in v)) {
+    const msg =
+      (v as z.infer<typeof LWAErr>).error_description ||
+      (v as any).error ||
+      "Token refresh failed";
     throw new Error(String(msg));
   }
   return (v as z.infer<typeof LWAOk>).access_token;
@@ -71,21 +75,26 @@ async function refreshAdsAccessToken(refreshToken: string) {
 
 /**
  * GET /api/ads/campaigns?region=NA&profileId=123
- * NOTE: Path here is "/campaigns" so when mounted under "/api/ads" it becomes "/api/ads/campaigns".
+ * (Mounted under /api/ads → the route path here is just "/campaigns")
  */
 router.get("/campaigns", async (req, res) => {
   try {
-    const userId = (req as any).userId || req.header("x-user-id") || "demo-user";
+    const userId =
+      (req as any).userId || req.header("x-user-id") || "demo-user";
     const region = regionSchema.parse(req.query.region ?? "NA");
     const profileId = profileSchema.parse(String(req.query.profileId || ""));
 
-    // Prefer explicit header (for manual testing)
+    // Prefer explicit header (manual testing)
     let refreshTok = req.header("x-refresh-token") || undefined;
 
     // Otherwise read most recent refresh token for user
     if (!refreshTok) {
       const account = await prisma.sellerAccount.findFirst({
-        where: { userId, NOT: [{ lwaRefreshTok: null as any }] },
+        where: {
+          userId,
+          // ✅ Correct Prisma filter for "not null"
+          lwaRefreshTok: { not: null },
+        },
         orderBy: { createdAt: "desc" },
         select: { lwaRefreshTok: true },
       });
@@ -110,7 +119,7 @@ router.get("/campaigns", async (req, res) => {
       });
     }
 
-    // Call Sponsored Display campaigns (adjust to /sp/… if you want SP)
+    // Call Sponsored Display campaigns (switch to /v2/sp/campaigns if needed)
     const api = ADS_BASE[region];
     const r = await fetch(`${api}/sd/campaigns`, {
       headers: {
