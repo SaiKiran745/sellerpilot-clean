@@ -103,7 +103,7 @@ app.use("/api/feeds", feedsRouter);
 // extra demo routes
 app.use("/api", demoRouter);
 app.use("/api/ads", adsAccountsRouter);
-
+app.use("/api/ads", adsCampaignsRouter);
 // Global error handler (prints nice JSON to the browser)
 app.use(
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
