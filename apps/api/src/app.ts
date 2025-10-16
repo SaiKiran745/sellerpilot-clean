@@ -1,7 +1,7 @@
 import express from "express";
 import cors, { CorsOptions } from "cors";
 import bodyParser from "body-parser";
-
+import adsCampaignsRouter from "./routes/ads.campaigns";
 import authAmazonRouter from "./routes/auth_amazon";
 import adsRouter from "./routes/ads";
 import listingsRouter from "./routes/listings";
@@ -113,5 +113,5 @@ app.use(
     res.status(status).send(msg);
   }
 );
-
+app.use("/api", demoRouter);
 export default app;

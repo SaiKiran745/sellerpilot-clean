@@ -1,21 +1,41 @@
 import { Router } from "express";
-import { z } from "zod";
 import fetch from "node-fetch";
+import { z } from "zod";
 import { prisma } from "../lib/prisma";
 
+/** Regions & hosts */
 type Region = "NA" | "EU" | "FE";
 const regionSchema = z.enum(["NA", "EU", "FE"]);
-const profileSchema = z.string().min(1, "profileId is required");
-
-// Regional hosts (Ads API)
 const ADS_BASE: Record<Region, string> = {
   NA: "https://advertising-api.amazon.com",
   EU: "https://advertising-api-eu.amazon.com",
   FE: "https://advertising-api-fe.amazon.com",
 };
 
+/** LWA token response shapes */
+const LWAOk = z
+  .object({
+    access_token: z.string(),
+    expires_in: z.number().optional(),
+    token_type: z.string().optional(),
+  })
+  .passthrough();
+
+const LWAErr = z
+  .object({
+    error: z.string().optional(),
+    error_description: z.string().optional(),
+  })
+  .passthrough();
+
+const TokenResp = z.union([LWAOk, LWAErr]);
+
+/** Inputs */
+const profileSchema = z.string().min(1, "profileId is required");
+
 const router = Router();
 
+/** Exchange refresh token → access token */
 async function refreshAdsAccessToken(refreshToken: string) {
   const tokenUrl = process.env.AMZ_ADS_TOKEN_URL || "https://api.amazon.com/auth/o2/token";
   const clientId = process.env.ADSAPI_CLIENT_ID!;
@@ -34,23 +54,35 @@ async function refreshAdsAccessToken(refreshToken: string) {
     body,
   });
 
-  const data = await resp.json();
-  if (!resp.ok || !data.access_token) {
-    const msg = typeof data?.error_description === "string" ? data.error_description : "Token refresh failed";
-    throw new Error(msg);
+  const raw = await resp.json().catch(() => ({}));
+  const parsed = TokenResp.safeParse(raw);
+
+  if (!parsed.success) {
+    throw new Error(`Token endpoint returned unexpected payload`);
   }
-  return data.access_token as string;
+
+  const v = parsed.data;
+  if (!resp.ok || !("access_token" in v)) {
+    const msg = (v as z.infer<typeof LWAErr>).error_description || (v as any).error || "Token refresh failed";
+    throw new Error(String(msg));
+  }
+  return (v as z.infer<typeof LWAOk>).access_token;
 }
 
-// IMPORTANT: the path here is just "/campaigns" so that when mounted at "/api/ads" the full path is "/api/ads/campaigns"
+/**
+ * GET /api/ads/campaigns?region=NA&profileId=123
+ * NOTE: Path here is "/campaigns" so when mounted under "/api/ads" it becomes "/api/ads/campaigns".
+ */
 router.get("/campaigns", async (req, res) => {
   try {
     const userId = (req as any).userId || req.header("x-user-id") || "demo-user";
     const region = regionSchema.parse(req.query.region ?? "NA");
     const profileId = profileSchema.parse(String(req.query.profileId || ""));
 
-    // Try header first, then DB
+    // Prefer explicit header (for manual testing)
     let refreshTok = req.header("x-refresh-token") || undefined;
+
+    // Otherwise read most recent refresh token for user
     if (!refreshTok) {
       const account = await prisma.sellerAccount.findFirst({
         where: { userId, NOT: [{ lwaRefreshTok: null as any }] },
@@ -63,17 +95,22 @@ router.get("/campaigns", async (req, res) => {
     if (!refreshTok) {
       return res.status(400).json({
         error: "No stored refresh token",
-        hint: "Click Connect Amazon Ads, complete consent, or pass x-refresh-token header.",
+        hint: "Click Connect Amazon Ads and complete consent OR send x-refresh-token header.",
       });
     }
 
+    // Refresh access token
     let accessToken: string;
     try {
       accessToken = await refreshAdsAccessToken(refreshTok);
     } catch (err: any) {
-      return res.status(400).json({ error: "Failed to refresh access token", details: String(err?.message || err) });
+      return res.status(400).json({
+        error: "Failed to refresh access token",
+        details: String(err?.message || err),
+      });
     }
 
+    // Call Sponsored Display campaigns (adjust to /sp/… if you want SP)
     const api = ADS_BASE[region];
     const r = await fetch(`${api}/sd/campaigns`, {
       headers: {
@@ -84,21 +121,28 @@ router.get("/campaigns", async (req, res) => {
       },
     });
 
-    const bodyText = await r.text();
+    const text = await r.text();
     let body: any;
     try {
-      body = JSON.parse(bodyText);
+      body = JSON.parse(text);
     } catch {
-      body = bodyText;
+      body = text;
     }
 
     if (!r.ok) {
-      return res.status(r.status).json({ error: "Ads API call failed", status: r.status, body });
+      return res.status(r.status).json({
+        error: "Ads API call failed",
+        status: r.status,
+        body,
+      });
     }
 
     return res.json({ ok: true, region, profileId, campaigns: body });
   } catch (err: any) {
-    return res.status(500).json({ error: "Internal error", details: String(err?.stack || err) });
+    return res.status(500).json({
+      error: "Internal error",
+      details: String(err?.stack || err),
+    });
   }
 });
 
