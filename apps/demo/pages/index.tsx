@@ -1,6 +1,5 @@
-// apps/demo/pages/index.tsx
 import Head from "next/head";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 /* =====================
    API base selection
@@ -66,9 +65,20 @@ export default function Demo() {
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
   const [campaigns, setCampaigns] = useState<any[] | null>(null);
 
-  /* ----- OAuth toast (5s) ----- */
-  const [adsToast, setAdsToast] = useState<null | { kind: "ok" | "err"; msg: string }>(null);
-  const toastTimer = useRef<NodeJS.Timeout | null>(null);
+  /* ----- Toast (auto-hide) ----- */
+  const [toast, setToast] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const toastTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const showToast = useCallback((kind: "success" | "error", text: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ kind, text });
+    toastTimerRef.current = setTimeout(() => setToast(null), 5000); // 5s max
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const apiUpHref = useMemo(() => `${API_BASE}/api/health`, []);
 
@@ -76,36 +86,6 @@ export default function Demo() {
   useEffect(() => {
     fetch(`${API_BASE}/api/health`).catch(() => {});
   }, []);
-
-  // Read ?ads_connected=1 from callback and show a 5s toast
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const url = new URL(window.location.href);
-    const connected = url.searchParams.get("ads_connected");
-    const err = url.searchParams.get("error");
-    if (connected === "1") {
-      setAdsToast({ kind: "ok", msg: "✅ Amazon Ads connected. You can now fetch profiles & campaigns." });
-      // remove the params from the URL so it doesn't re-trigger on refresh
-      url.searchParams.delete("ads_connected");
-      url.searchParams.delete("error");
-      window.history.replaceState({}, "", url.toString());
-    } else if (connected === "0") {
-      setAdsToast({ kind: "err", msg: `Ads connection failed: ${err ?? "unknown error"}` });
-      url.searchParams.delete("ads_connected");
-      url.searchParams.delete("error");
-      window.history.replaceState({}, "", url.toString());
-    }
-  }, []);
-
-  // Hide toast after 5 seconds
-  useEffect(() => {
-    if (!adsToast) return;
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setAdsToast(null), 5000);
-    return () => {
-      if (toastTimer.current) clearTimeout(toastTimer.current);
-    };
-  }, [adsToast]);
 
   /* =====================
      Generate -> Save Version
@@ -197,25 +177,35 @@ export default function Demo() {
   }
 
   /* =====================
-     Amazon Ads — OAuth + Profiles + Campaigns
+     Amazon Ads — OAuth (popup) + Profiles + Campaigns
      ===================== */
-  function connectAdsPopup() {
-    const returnTo = encodeURIComponent(window.location.href);
-    const url = `${API_BASE}/api/auth/amazon/init?region=${region}&returnTo=${returnTo}`;
+  const handleOAuthMessage = useCallback(
+    (event: MessageEvent) => {
+      // In production, check event.origin against your site origin if you want to restrict.
+      const data = event.data || {};
+      if (typeof data !== "object") return;
+      if ("success" in data) {
+        if (data.success) {
+          showToast("success", "✅ Amazon Ads connected. You can now fetch profiles & campaigns.");
+        } else {
+          showToast("error", "⚠️ Amazon Ads connection failed.");
+        }
+      }
+    },
+    [showToast],
+  );
 
-    const w = 600;
-    const h = 750;
-    const left = window.screenX + (window.outerWidth - w) / 2;
-    const top = window.screenY + (window.outerHeight - h) / 2;
-    const popup = window.open(
-      url,
-      "sellerpilot_ads_consent",
-      `popup=yes,width=${w},height=${h},left=${left},top=${top}`,
-    );
-    if (!popup) {
-      // Fallback to same-tab if popup blocked
-      window.location.href = url;
-    }
+  useEffect(() => {
+    window.addEventListener("message", handleOAuthMessage);
+    return () => window.removeEventListener("message", handleOAuthMessage);
+  }, [handleOAuthMessage]);
+
+  function connectAdsPopup() {
+    const returnTo = window.location.origin;
+    const url = `${API_BASE}/api/auth/amazon/init?type=ads&region=${region}&mode=popup&returnTo=${encodeURIComponent(
+      returnTo,
+    )}`;
+    window.open(url, "_blank", "width=600,height=700");
   }
 
   async function callProfiles() {
@@ -226,7 +216,7 @@ export default function Demo() {
     setCampaigns(null);
     try {
       const res = await fetch(`${API_BASE}/api/ads/profiles?region=${region}`, {
-        headers: { "x-user-id": "demo-user" },
+        headers: { "x-user-id": "demo-user" }, // demo header your API expects
       });
       if (!res.ok) throw new Error(await res.text());
       const json = await res.json();
@@ -254,9 +244,7 @@ export default function Demo() {
       const url = `${API_BASE}/api/ads/campaigns?region=${region}&profileId=${encodeURIComponent(
         selectedProfileId,
       )}`;
-      const res = await fetch(url, {
-        headers: { "x-user-id": "demo-user" },
-      });
+      const res = await fetch(url, { headers: { "x-user-id": "demo-user" } });
       const text = await res.text();
       if (!res.ok) throw new Error(text);
       const json = JSON.parse(text);
@@ -268,274 +256,527 @@ export default function Demo() {
     }
   }
 
-  /* =====================
-     Glass presets
-     ===================== */
-  const glass =
-    "backdrop-blur-2xl bg-white/5 border border-white/10 rounded-3xl shadow-[0_30px_80px_-20px_rgba(255,153,0,0.15)]";
-  const glassHover =
-    "hover:bg-white/7 hover:border-white/15 transition-all duration-500 ease-out";
-  const inputClass =
-    "input mt-1 w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-white placeholder-white/40 focus:outline-none focus:ring-2 focus:ring-amber-500/30";
-  const btnBase =
-    "btn relative overflow-hidden rounded-full px-4 py-2 font-semibold";
-  const btnPrimary =
-    btnBase +
-    " bg-gradient-to-tr from-amber-400 to-amber-300 text-amber-950 shadow-lg hover:shadow-xl transition-all";
-  const btnGhost =
-    btnBase +
-    " bg-white/8 border border-white/15 text-white hover:bg-white/12 transition-all";
-
   return (
     <>
       <Head>
-        <title>SellerPilot — Demo</title>
+        <title>SellerPilot</title>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
       </Head>
 
-      {/* Ambient gradients */}
-      <div className="pointer-events-none fixed inset-0 -z-10">
-        <div className="absolute -top-24 left-1/2 h-[60vh] w-[80vw] -translate-x-1/2 rounded-full bg-[radial-gradient(ellipse_at_center,_rgba(255,153,0,0.12),_transparent_60%)]" />
-        <div className="absolute bottom-0 right-0 h-[50vh] w-[60vw] rounded-full bg-[radial-gradient(ellipse_at_center,_rgba(20,110,180,0.10),_transparent_60%)]" />
-      </div>
-
-      {/* Top bar */}
-      <header className="bg-[#131921]/70 backdrop-blur supports-[backdrop-filter]:backdrop-blur sticky top-0 z-20 border-b border-white/10">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4 text-white">
-          <div className="flex items-center gap-3">
-            <div className="h-7 w-7 rounded-lg bg-[#FF9900]" />
-            <span className="text-lg font-semibold tracking-tight">SellerPilot</span>
-          </div>
-          <div className="text-xs opacity-80">
-            API:{" "}
-            <a
-              className="underline hover:opacity-100"
-              href={apiUpHref}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {API_BASE}
-            </a>
-          </div>
-        </div>
-      </header>
+      {/* Background glow */}
+      <div className="hero-gradient" />
 
       {/* Toast */}
-      {adsToast && (
-        <div className="fixed left-1/2 top-4 z-30 -translate-x-1/2">
-          <div
-            className={`${glass} ${glassHover} px-4 py-3 text-sm text-white`}
-          >
-            {adsToast.msg}
-          </div>
+      {toast && (
+        <div className={`toast ${toast.kind === "success" ? "toast-success" : "toast-error"}`}>
+          {toast.text}
         </div>
       )}
 
-      {/* Hero */}
-      <section className="border-b border-white/10 bg-gradient-to-b from-transparent to-white/5">
-        <div className="mx-auto max-w-6xl px-6 py-10 text-white">
-          <h1 className="text-4xl font-semibold tracking-tight">AI Listings & Amazon Ads — elegantly simple</h1>
-          <p className="mt-3 max-w-2xl text-white/70">
-            Minimal UI, clear actions, and Amazon-brand accents. Generate a listing, validate the feed,
-            and peek at Ads profiles — all from one clean screen.
-          </p>
+      <div className="container">
+        {/* Header */}
+        <div className="header">
+          <h1 className="logo">SellerPilot</h1>
+          <p className="tagline">AI Listings & Amazon Ads — elegantly simple</p>
+          <a className="api-badge" href={apiUpHref} target="_blank" rel="noreferrer">
+            <span>⚡</span>
+            <span>{API_BASE.replace(/^https?:\/\//, "")}</span>
+          </a>
         </div>
-      </section>
 
-      {/* Content grid: Left (Generate) | Right (Export + Ads) */}
-      <main className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-6 py-8 lg:grid-cols-3">
-        {/* LEFT: Generate (span 2) */}
-        <section className={`${glass} ${glassHover} p-6 lg:col-span-2`}>
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-semibold text-white">Generate Listing</h2>
-            <span className="text-xs text-white/60">{busy ? "Working…" : "Idle"}</span>
-          </div>
-
-          <div className="mt-6 grid grid-cols-2 gap-4">
-            <div>
-              <label className="text-xs text-white/60">Brand</label>
-              <input className={inputClass} value={brand} onChange={(e) => setBrand(e.target.value)} />
-            </div>
-            <div>
-              <label className="text-xs text-white/60">Product Name</label>
-              <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} />
-            </div>
-            <div>
-              <label className="text-xs text-white/60">Material</label>
-              <input className={inputClass} value={material} onChange={(e) => setMaterial(e.target.value)} />
-            </div>
-            <div>
-              <label className="text-xs text-white/60">Size</label>
-              <input className={inputClass} value={size} onChange={(e) => setSize(e.target.value)} />
-            </div>
-            <div className="col-span-2">
-              <label className="text-xs text-white/60">Category</label>
-              <input className={inputClass} value={category} onChange={(e) => setCategory(e.target.value)} />
-            </div>
-          </div>
-
-          <div className="mt-6 flex items-center gap-3">
-            <button disabled={busy} onClick={callGenerate} className={btnPrimary}>
-              {busy ? "Generating…" : "Generate with AI"}
-            </button>
-            {listingVersionId && (
-              <span className="text-xs text-white/60">
-                Saved ListingVersion: {listingVersionId}
-              </span>
-            )}
-          </div>
-
-          {/* Variants */}
-          <div className="mt-6">
-            <h3 className="text-sm font-medium text-white/80">
-              Variants ({variants.length})
-            </h3>
-            {variants.length === 0 ? (
-              <div className="mt-3 rounded-2xl border border-dashed border-white/15 bg-white/5 p-8 text-center text-white/60">
-                No variants yet — click <span className="font-medium text-white">Generate with AI</span>.
+        {/* Grid */}
+        <div className="grid">
+          {/* LEFT: Generate Listing */}
+          <div className="card card-generate">
+            <div className="card-header">
+              <div className="card-icon">
+                <div className="icon-ai">◆</div>
               </div>
-            ) : (
-              <div className="mt-3 grid grid-cols-1 gap-4">
-                {variants.map((v, i) => (
-                  <div
-                    key={i}
-                    className="rounded-2xl border border-white/10 bg-white/5 p-5 text-white hover:bg-white/7"
-                  >
-                    <div className="font-semibold">{v.title}</div>
-                    <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-white/80">
-                      {v.bullets.map((b, j) => (
-                        <li key={j}>{b}</li>
-                      ))}
-                    </ul>
-                    <p className="mt-2 text-sm text-white/70">{v.description}</p>
-                  </div>
-                ))}
+              <div>
+                <h2 className="card-title">Generate Listing</h2>
               </div>
-            )}
+              <span className="status-badge">{busy ? "Working…" : "Idle"}</span>
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Brand</label>
+              <input
+                type="text"
+                className="form-input"
+                value={brand}
+                onChange={(e) => setBrand(e.target.value)}
+                placeholder="Enter brand name"
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Product Name</label>
+              <input
+                type="text"
+                className="form-input"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Enter product name"
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Material</label>
+              <input
+                type="text"
+                className="form-input"
+                value={material}
+                onChange={(e) => setMaterial(e.target.value)}
+                placeholder="Enter material"
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Size</label>
+              <input
+                type="text"
+                className="form-input"
+                value={size}
+                onChange={(e) => setSize(e.target.value)}
+                placeholder="Enter size"
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Category</label>
+              <input
+                type="text"
+                className="form-input"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                placeholder="Enter category"
+              />
+            </div>
+
+            <div className="action-buttons">
+              <button className="btn btn-primary" disabled={busy} onClick={callGenerate}>
+                {busy ? "Generating…" : "Generate with AI"}
+              </button>
+            </div>
+
+            <div className="variants-section">
+              <h3 className="variants-title">Variants ({variants.length})</h3>
+
+              {variants.length === 0 ? (
+                <p className="variants-empty">No variants yet — click Generate with AI</p>
+              ) : (
+                <div className="variants-list">
+                  {variants.map((v, i) => (
+                    <div key={i} className="variant">
+                      <div className="variant-title">{v.title}</div>
+                      <ul className="variant-bullets">
+                        {v.bullets.map((b, j) => (
+                          <li key={j}>{b}</li>
+                        ))}
+                      </ul>
+                      <p className="variant-desc">{v.description}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {listingVersionId && (
+                <div className="hint-id">Saved ListingVersion: {listingVersionId}</div>
+              )}
+              {error && <p className="error-text">{error}</p>}
+            </div>
           </div>
 
-          {error && <p className="mt-4 text-sm text-rose-300">{error}</p>}
-        </section>
+          {/* RIGHT: stack Export Feed + Amazon Ads */}
+          <div className="right-col">
+            {/* Export Feed Card */}
+            <div className="card card-export">
+              <div className="card-header">
+                <div className="card-icon">📦</div>
+                <div>
+                  <h2 className="card-title">Export Feed</h2>
+                </div>
+              </div>
 
-        {/* RIGHT: Export Feed + Amazon Ads (stacked) */}
-        <aside className="flex flex-col gap-6">
-          {/* Export Feed */}
-          <div className={`${glass} ${glassHover} p-6`}>
-            <h2 className="text-xl font-semibold text-white">Export Feed</h2>
-            <p className="mt-2 text-sm text-white/70">
-              Validates JSON against Amazon’s Listings Feed v2 schema.
-            </p>
-            <button disabled={busy} onClick={callExport} className={`${btnPrimary} mt-4 w-full`}>
-              {busy ? "Validating…" : "Export & Validate"}
-            </button>
+              <p className="description">
+                Validates JSON against Amazon&apos;s Listings Feed v2 schema for seamless integration.
+              </p>
 
-            {feed && (
-              <div className="mt-4">
-                <div className="flex items-center justify-between text-white">
-                  <div className="text-sm">
+              <div className="action-buttons">
+                <button className="btn btn-primary" disabled={busy} onClick={callExport}>
+                  {busy ? "Validating…" : "Export & Validate"}
+                </button>
+              </div>
+
+              {feed && (
+                <div className="info-box">
+                  <p>
                     Schema:{" "}
                     {feed.schema_ok ? (
-                      <span className="font-semibold text-green-400">OK</span>
+                      <b style={{ color: "#4CAF50" }}>OK</b>
                     ) : (
-                      <span className="font-semibold text-red-400">Invalid</span>
+                      <b style={{ color: "#FF6B6B" }}>Invalid</b>
                     )}
-                  </div>
+                  </p>
+                  <pre className="pre">{JSON.stringify(feed, null, 2)}</pre>
                 </div>
-                <pre className="mt-3 max-h-64 overflow-auto rounded-xl bg-black/40 p-3 text-xs text-white/90">
-                  {JSON.stringify(feed, null, 2)}
-                </pre>
+              )}
+            </div>
+
+            {/* Amazon Ads Card */}
+            <div className="card card-ads">
+              <div className="card-header">
+                <div className="card-icon">📊</div>
+                <div>
+                  <h2 className="card-title">Amazon Ads</h2>
+                </div>
               </div>
-            )}
-          </div>
 
-          {/* Amazon Ads */}
-          <div className={`${glass} ${glassHover} p-6`}>
-            <h2 className="text-xl font-semibold text-white">Amazon Ads</h2>
-            <p className="mt-2 text-sm text-white/70">Connect and view ad profiles & campaigns.</p>
+              <p className="description">
+                Connect and view ad profiles & campaigns across all Amazon regions.
+              </p>
 
-            {/* Connect + Region + Profiles button */}
-            <div className="mt-3 flex items-center gap-2">
-              <button onClick={connectAdsPopup} className={btnGhost}>
-                Connect Amazon Ads
-              </button>
-              <select
-                className="bg-white/5 text-white border border-white/10 rounded-xl px-3 py-2"
-                value={region}
-                onChange={(e) => setRegion(e.target.value as any)}
-              >
-                <option value="NA">NA</option>
-                <option value="EU">EU</option>
-                <option value="FE">FE</option>
-              </select>
-              <button disabled={busy} onClick={callProfiles} className={btnPrimary}>
-                {busy ? "Checking…" : "Check Profiles"}
-              </button>
-            </div>
+              <div className="action-buttons">
+                <button className="btn btn-secondary" onClick={connectAdsPopup}>
+                  Connect Amazon Ads
+                </button>
 
-            {/* Profiles */}
-            <div className="mt-4">
-              <h3 className="text-sm font-medium text-white/80">Profiles</h3>
-              {profiles.length === 0 ? (
-                <div className="mt-2 rounded-xl border border-dashed border-white/15 bg-white/5 p-5 text-center text-white/60">
-                  None found yet.
+                <select
+                  className="form-input"
+                  value={region}
+                  onChange={(e) => setRegion(e.target.value as any)}
+                  style={{ maxWidth: 200 }}
+                >
+                  <option value="NA">NA</option>
+                  <option value="EU">EU</option>
+                  <option value="FE">FE</option>
+                </select>
+
+                <button className="btn btn-secondary" disabled={busy} onClick={callProfiles}>
+                  {busy ? "Checking…" : "Check Profiles"}
+                </button>
+              </div>
+
+              <div className="profiles-section">
+                <h3 className="profiles-title">Active Profiles</h3>
+
+                {profiles.length === 0 ? (
+                  <p className="profiles-note">No profiles yet. Connect and then check profiles.</p>
+                ) : (
+                  <div className="profiles-grid">
+                    {profiles.map((p) => {
+                      const pid = String(p.profileId);
+                      const label = p.accountInfo?.name ? p.accountInfo.name : pid;
+                      const selected = selectedProfileId === pid;
+                      return (
+                        <button
+                          key={pid}
+                          className="profile-item"
+                          onClick={() => setSelectedProfileId(pid)}
+                          aria-pressed={selected}
+                          style={
+                            selected
+                              ? {
+                                  background: "rgba(255,153,0,0.1)",
+                                  borderColor: "rgba(255,153,0,0.3)",
+                                }
+                              : undefined
+                          }
+                        >
+                          <span className="profile-flag">🇺🇸</span>
+                          <div className="profile-label">{label}</div>
+                          <div className="profile-sublabel">
+                            {p.currencyCode ?? ""} {p.timezone ? `• ${p.timezone}` : ""}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="action-buttons" style={{ marginTop: 8 }}>
+                  <button
+                    className="btn btn-primary"
+                    disabled={busy || !selectedProfileId}
+                    onClick={callCampaigns}
+                  >
+                    {busy ? "Loading Campaigns…" : selectedProfileId ? "View Campaigns" : "Select a profile"}
+                  </button>
                 </div>
-              ) : (
-                <ul className="mt-2 space-y-2">
-                  {profiles.map((p, i) => {
-                    const pid = String(p.profileId);
-                    const label = p.accountInfo?.name
-                      ? `${p.accountInfo.name} (${pid})`
-                      : `${pid} — ${p.countryCode ?? ""}`;
-                    const sub = `${p.currencyCode ?? ""} • ${p.timezone ?? ""}`;
-                    return (
-                      <li
-                        key={i}
-                        className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 p-3 text-sm text-white"
-                      >
-                        <label className="flex items-center gap-2">
-                          <input
-                            type="radio"
-                            name="profile"
-                            value={pid}
-                            checked={selectedProfileId === pid}
-                            onChange={() => setSelectedProfileId(pid)}
-                          />
-                          <span>{label}</span>
-                        </label>
-                        <span className="text-xs text-white/60">{sub}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
 
-            {/* Campaigns */}
-            <div className="mt-4">
-              <button
-                disabled={busy || !selectedProfileId}
-                onClick={callCampaigns}
-                className={`${btnGhost} w-full`}
-              >
-                {busy ? "Loading Campaigns…" : selectedProfileId ? "View Campaigns" : "Select a profile"}
-              </button>
-
-              {campaigns && (
-                <pre className="mt-3 max-h-64 overflow-auto rounded-xl bg-black/40 p-3 text-xs text-white/90">
-                  {JSON.stringify(campaigns, null, 2)}
-                </pre>
-              )}
+                {campaigns && (
+                  <div className="info-box">
+                    <p>Fetched campaigns:</p>
+                    <pre className="pre">{JSON.stringify(campaigns, null, 2)}</pre>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
-        </aside>
-      </main>
-
-      {/* Footer */}
-      <footer className="border-t border-white/10 bg-white/5">
-        <div className="mx-auto max-w-6xl px-6 py-8 text-center text-xs text-white/70">
-          © {new Date().getFullYear()} SellerPilot — minimal, focused, fast.
+          {/* /RIGHT */}
         </div>
-      </footer>
+
+        {/* Footer */}
+        <div className="footer">
+          <p className="footer-main">© {new Date().getFullYear()} SellerPilot — minimal, focused, fast</p>
+          <p className="footer-sub">Colors inspired by Amazon</p>
+        </div>
+      </div>
+
+      {/* ======= Styles (liquid glass) ======= */}
+      <style jsx global>{`
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        :root {
+          --amazon-orange: #ff9900;
+          --amazon-dark: #131921;
+          --amazon-darker: #0f1419;
+          --amazon-light: #232f3e;
+          --amazon-lighter: #37475a;
+          --amazon-blue: #146eb4;
+          --text-primary: #ffffff;
+          --text-secondary: rgba(255, 255, 255, 0.7);
+          --text-tertiary: rgba(255, 255, 255, 0.5);
+        }
+        html, body { height: 100%; }
+        body {
+          font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Helvetica Neue', sans-serif;
+          background: var(--amazon-darker);
+          color: var(--text-primary);
+          min-height: 100vh;
+          overflow-x: hidden;
+          -webkit-font-smoothing: antialiased;
+          -moz-osx-font-smoothing: grayscale;
+        }
+        .hero-gradient {
+          position: fixed; inset: 0 0 auto 0; height: 100vh; z-index: 0; pointer-events: none;
+          background:
+            radial-gradient(ellipse 80% 50% at 50% -20%, rgba(255,153,0,0.15) 0%, transparent 60%),
+            radial-gradient(ellipse 60% 40% at 20% 80%, rgba(20,110,180,0.1) 0%, transparent 50%);
+        }
+        .container { max-width: 1400px; margin: 0 auto; padding: 40px 24px; position: relative; z-index: 1; }
+        .header { text-align: center; margin-bottom: 80px; animation: fadeInDown 1s cubic-bezier(0.16,1,0.3,1); }
+        .logo {
+          font-size: 64px; font-weight: 700;
+          background: linear-gradient(135deg, #ff9900 0%, #ffb84d 100%);
+          -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+          margin-bottom: 16px; letter-spacing: -2px;
+        }
+        .tagline { font-size: 21px; color: var(--text-secondary); font-weight: 400; letter-spacing: -0.2px; margin-bottom: 20px; }
+        .api-badge {
+          display: inline-flex; align-items: center; gap: 8px; padding: 10px 24px; border-radius: 100px;
+          background: rgba(255,153,0,0.1);
+          backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%);
+          border: 1px solid rgba(255,153,0,0.2);
+          font-size: 14px; color: var(--amazon-orange); font-weight: 500;
+          transition: all .4s cubic-bezier(0.16,1,0.3,1); text-decoration: none;
+        }
+        .api-badge:hover { background: rgba(255,153,0,0.15); border-color: rgba(255,153,0,0.4); transform: translateY(-2px); }
+
+        .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 24px; margin-bottom: 40px; }
+
+        /* Left card stays at 6 columns */
+        .card-generate { grid-column: span 6; animation: fadeInUp 1s cubic-bezier(0.16,1,0.3,1) .1s backwards; }
+
+        /* NEW: right column wrapper to stack the two cards */
+        .right-col { grid-column: span 6; display: flex; flex-direction: column; gap: 24px; }
+
+        .card {
+          background: linear-gradient(135deg, rgba(35,47,62,0.4) 0%, rgba(19,25,33,0.6) 100%);
+          backdrop-filter: blur(40px) saturate(180%); -webkit-backdrop-filter: blur(40px) saturate(180%);
+          border: 1px solid rgba(255,255,255,0.08);
+          border-radius: 28px; padding: 48px; transition: all .6s cubic-bezier(0.16,1,0.3,1);
+          position: relative; overflow: hidden; opacity: 1; transform: translateY(0);
+        }
+        .card::before {
+          content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+          background: linear-gradient(90deg, transparent 0%, var(--amazon-orange) 50%, transparent 100%);
+          opacity: 0; transition: opacity .6s cubic-bezier(0.16,1,0.3,1);
+        }
+        .card:hover {
+          transform: translateY(-8px) scale(1.01);
+          border-color: rgba(255,153,0,0.2);
+          background: linear-gradient(135deg, rgba(35,47,62,0.5) 0%, rgba(19,25,33,0.7) 100%);
+          box-shadow: 0 30px 80px -20px rgba(255,153,0,0.3), 0 0 0 1px rgba(255,153,0,0.1);
+        }
+        .card:hover::before { opacity: 1; }
+
+        /* Override old grid-span rules inside the right column */
+        .right-col .card-export,
+        .right-col .card-ads { grid-column: auto; }
+
+        .card-header { display: flex; align-items: center; gap: 20px; margin-bottom: 40px; }
+        .card-icon {
+          width: 64px; height: 64px; border-radius: 18px; display: flex; align-items: center; justify-content: center; font-size: 32px;
+          background: linear-gradient(135deg, rgba(255,153,0,0.2) 0%, rgba(255,153,0,0.05) 100%);
+          border: 1px solid rgba(255,153,0,0.2);
+          backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+          transition: all .6s cubic-bezier(0.16,1,0.3,1);
+        }
+        .card:hover .card-icon { transform: scale(1.1) rotate(-5deg);
+          background: linear-gradient(135deg, rgba(255,153,0,0.3) 0%, rgba(255,153,0,0.1) 100%);
+        }
+        .icon-ai {
+          background: linear-gradient(135deg, #ff9900, #ffb84d);
+          -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+          font-size: 36px;
+        }
+        .card-title { font-size: 32px; font-weight: 700; letter-spacing: -1px; line-height: 1.1; }
+        .status-badge {
+          margin-left: auto; padding: 8px 18px; border-radius: 100px; font-size: 13px; font-weight: 600; letter-spacing: .3px;
+          background: rgba(76,175,80,0.1); border: 1px solid rgba(76,175,80,0.3); color: #4caf50;
+        }
+
+        .form-group { margin-bottom: 20px; }
+        .form-label { display: block; margin-bottom: 12px; font-size: 15px; font-weight: 600; color: var(--text-secondary); letter-spacing: -0.2px; }
+        .form-input {
+          width: 100%; padding: 18px 20px; border-radius: 16px; outline: none; font-weight: 400;
+          background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); color: var(--text-primary); font-size: 17px;
+          transition: all .3s cubic-bezier(0.16,1,0.3,1);
+        }
+        .form-input:focus { background: rgba(255,255,255,0.06); border-color: var(--amazon-orange); box-shadow: 0 0 0 4px rgba(255,153,0,0.1); }
+        .form-input::placeholder { color: var(--text-tertiary); }
+
+        .btn {
+          padding: 18px 36px; border: none; border-radius: 980px; font-size: 17px; font-weight: 600; cursor: pointer;
+          transition: all .4s cubic-bezier(0.16,1,0.3,1); font-family: inherit; position: relative; overflow: hidden; letter-spacing: -0.2px;
+          color: var(--amazon-dark);
+        }
+        .btn::before {
+          content: ''; position: absolute; top: 50%; left: 50%; width: 0; height: 0; border-radius: 50%;
+          background: rgba(255,255,255,0.15); transform: translate(-50%, -50%);
+          transition: width .6s cubic-bezier(0.16,1,0.3,1), height .6s cubic-bezier(0.16,1,0.3,1);
+        }
+        .btn:hover::before { width: 400px; height: 400px; }
+
+        .btn-primary {
+          width: 100%;
+          background: linear-gradient(135deg, #ff9900 0%, #ffb84d 100%); background-size: 200% 200%;
+          box-shadow: 0 10px 30px rgba(255,153,0,0.3); z-index: 1; animation: gradientShift 3s ease infinite;
+        }
+        .btn-primary:hover {
+          transform: translateY(-2px);
+          box-shadow: 0 15px 40px rgba(255,153,0,0.4);
+          animation: gradientShiftFast 1.5s ease infinite, buttonGlow 2s ease-in-out infinite;
+        }
+        .btn-primary:active { transform: translateY(0); }
+
+        .btn-secondary {
+          background: rgba(255,255,255,0.06);
+          border: 1px solid rgba(255,255,255,0.1);
+          color: var(--text-primary);
+        }
+        .btn-secondary:hover {
+          background: rgba(255,255,255,0.1);
+          border-color: rgba(255,153,0,0.3);
+          transform: translateY(-2px);
+          box-shadow: 0 8px 24px rgba(255,153,0,0.2);
+        }
+
+        .action-buttons { display: flex; gap: 16px; margin: 24px 0 8px; flex-wrap: wrap; }
+        .action-buttons .btn { min-width: 200px; flex: 1; }
+
+        .variants-section {
+          margin-top: 24px; padding: 24px; border-radius: 20px;
+          background: rgba(0,0,0,0.3); border: 1px dashed rgba(255,255,255,0.1); text-align: left;
+        }
+        .variants-title { font-size: 17px; font-weight: 600; margin-bottom: 12px; letter-spacing: -0.3px; }
+        .variants-empty { color: var(--text-tertiary); font-size: 15px; text-align: center; }
+
+        .variants-list { display: grid; gap: 12px; }
+        .variant { padding: 16px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.03); }
+        .variant-title { font-weight: 600; margin-bottom: 8px; }
+        .variant-bullets { padding-left: 18px; margin: 8px 0; }
+        .variant-bullets li { margin: 4px 0; color: var(--text-secondary); }
+        .variant-desc { color: var(--text-secondary); }
+
+        .hint-id { margin-top: 12px; color: var(--text-tertiary); font-size: 13px; }
+        .error-text { margin-top: 12px; color: #ff6b6b; font-size: 14px; }
+
+        .description { color: var(--text-secondary); font-size: 17px; line-height: 1.6; margin-bottom: 12px; letter-spacing: -0.2px; }
+        .info-box {
+          padding: 18px; background: rgba(20,110,180,0.1);
+          border: 1px solid rgba(20,110,180,0.2); border-radius: 18px; margin-top: 16px;
+        }
+        .pre {
+          margin-top: 12px; max-height: 260px; overflow: auto; font-size: 12px;
+          background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+          border-radius: 12px; padding: 12px; color: var(--text-primary);
+        }
+
+        .profiles-section { margin-top: 24px; }
+        .profiles-title { font-size: 24px; font-weight: 700; margin-bottom: 16px; letter-spacing: -0.5px; }
+        .profiles-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; margin-bottom: 12px; }
+        .profile-item {
+          padding: 28px 20px; border-radius: 20px; text-align: center; transition: all .4s cubic-bezier(0.16,1,0.3,1);
+          cursor: pointer; position: relative; overflow: hidden;
+          background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); color: var(--text-primary);
+        }
+        .profile-item:hover {
+          background: rgba(255,255,255,0.06);
+          border-color: rgba(255,153,0,0.3);
+          transform: translateY(-6px);
+          box-shadow: 0 20px 40px rgba(255,153,0,0.15);
+        }
+        .profile-flag { font-size: 42px; margin-bottom: 12px; display: block; transition: transform .4s cubic-bezier(0.16,1,0.3,1); }
+        .profile-item:hover .profile-flag { transform: scale(1.15) rotate(-5deg); }
+        .profile-label { font-size: 15px; font-weight: 600; }
+        .profile-sublabel { font-size: 13px; color: var(--text-tertiary); margin-top: 4px; }
+        .profiles-note { text-align: left; color: var(--text-tertiary); font-size: 15px; }
+
+        .footer {
+          text-align: center; margin-top: 80px; padding: 40px;
+          background: linear-gradient(135deg, rgba(35,47,62,0.3) 0%, rgba(19,25,33,0.5) 100%);
+          backdrop-filter: blur(40px) saturate(180%); -webkit-backdrop-filter: blur(40px) saturate(180%);
+          border: 1px solid rgba(255,255,255,0.08); border-radius: 28px; color: var(--text-secondary); font-size: 15px;
+        }
+        .footer-main { font-weight: 500; margin-bottom: 8px; }
+        .footer-sub { font-size: 13px; color: var(--text-tertiary); }
+
+        .toast {
+          position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
+          padding: 12px 18px; border-radius: 100px; z-index: 20; font-weight: 600; letter-spacing: .2px;
+          backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%);
+          border: 1px solid rgba(255,255,255,0.14);
+          box-shadow: 0 8px 24px rgba(0,0,0,0.25);
+          animation: fadeInDown .4s ease;
+        }
+        .toast-success { background: rgba(76,175,80,0.15); color: #c8f7cf; border-color: rgba(76,175,80,0.35); }
+        .toast-error { background: rgba(255,107,107,0.15); color: #ffd6d6; border-color: rgba(255,107,107,0.35); }
+
+        @keyframes fadeInDown { from { opacity: 0; transform: translate(-50%, -20px); } to { opacity: 1; transform: translate(-50%, 0); } }
+        @keyframes fadeInUp { from { opacity: 0; transform: translateY(40px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes gradientShift {
+          0% { background-position: 0% 50%; }
+          50% { background-position: 100% 50%; }
+          100% { background-position: 0% 50%; }
+        }
+        @keyframes gradientShiftFast {
+          0% { background-position: 0% 50%; }
+          50% { background-position: 100% 50%; }
+          100% { background-position: 0% 50%; }
+        }
+        @keyframes buttonGlow {
+          0% { box-shadow: 0 10px 30px rgba(255,153,0,0.3); }
+          50% { box-shadow: 0 12px 36px rgba(255,153,0,0.45); }
+          100% { box-shadow: 0 10px 30px rgba(255,153,0,0.3); }
+        }
+
+        /* Responsive: stack columns on tablet/mobile */
+        @media (max-width: 1024px) {
+          .card-generate { grid-column: span 12; }
+          .right-col { grid-column: span 12; }
+        }
+        @media (max-width: 768px) {
+          .container { padding: 24px 16px; }
+          .logo { font-size: 48px; }
+          .tagline { font-size: 18px; }
+          .card { padding: 32px 24px; }
+          .card-title { font-size: 26px; }
+          .action-buttons { flex-direction: column; }
+          .action-buttons .btn { min-width: 100%; }
+          .profiles-grid { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+        }
+      `}</style>
     </>
   );
 }
