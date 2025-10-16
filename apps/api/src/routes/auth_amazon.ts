@@ -2,71 +2,127 @@
 import { Router } from "express";
 import fetch from "node-fetch";
 import { z } from "zod";
-import { prisma } from "../lib/prisma";
 
 const router = Router();
 
-// ---- Config & helpers ----
-const CLIENT_ID = process.env.ADSAPI_CLIENT_ID!;
-const CLIENT_SECRET = process.env.ADSAPI_CLIENT_SECRET!;
-const REDIRECT_URI =
-  process.env.AMZ_ADS_REDIRECT_URI || "https://api.sellerpilot.in/api/auth/amazon/callback";
+/** ---------- Config / helpers ---------- */
 
-const TOKEN_URL = process.env.AMZ_ADS_TOKEN_URL || "https://api.amazon.com/auth/o2/token";
+const Region = z.enum(["NA", "EU", "FE"]);
+type RegionT = z.infer<typeof Region>;
 
-// Minimal scopes for Ads API; add more if needed later
-const ADS_SCOPES = [
-  "cpc_advertising:campaign_management",
-  "cpc_advertising:profile_management",
-].join(" ");
+// Amazon OAuth endpoints (ads) are region-agnostic for auth; token host is global.
+const LWA_AUTH_URL = "https://www.amazon.com/ap/oa";
+const LWA_TOKEN_URL = process.env.AMZ_ADS_TOKEN_URL || "https://api.amazon.com/auth/o2/token";
 
-// Encode small state payload
-function encodeState(obj: Record<string, any>) {
-  return Buffer.from(JSON.stringify(obj), "utf8").toString("base64url");
+// These must be set in Render env:
+const CLIENT_ID = process.env.ADSAPI_CLIENT_ID || "";
+const CLIENT_SECRET = process.env.ADSAPI_CLIENT_SECRET || "";
+const REDIRECT_URI = process.env.AMZ_ADS_REDIRECT_URI || "";
+
+/** We’ll carry state = JSON { region, returnTo } base64url-encoded */
+function encodeState(s: unknown): string {
+  return Buffer.from(JSON.stringify(s)).toString("base64url");
 }
-function decodeState(s: string | undefined) {
-  if (!s) return {};
+function decodeState(s: string | null): any | null {
+  if (!s) return null;
   try {
     return JSON.parse(Buffer.from(s, "base64url").toString("utf8"));
   } catch {
-    return {};
+    return null;
   }
 }
 
-// ---- 1) INIT: send user to Amazon consent in a NEW TAB ----
-router.get("/init", (req, res) => {
-  const userId = (req as any).userId || req.header("x-user-id") || "demo-user";
-  const region = String(req.query.region || "NA"); // optional FYI
-  // Allow frontend to specify where to land after callback; default to your site
-  const returnTo =
-    (req.query.returnTo as string) ||
-    process.env.APP_RETURN_TO ||
-    "https://sellerpilot.in";
+/** ---------- Zod responses for token exchange ---------- */
 
-  const state = encodeState({ u: userId, r: returnTo, g: region });
+const LWAOk = z
+  .object({
+    access_token: z.string(),
+    token_type: z.string().optional(),
+    expires_in: z.number().optional(),
+    refresh_token: z.string().optional(),
+    scope: z.string().optional(),
+  })
+  .passthrough();
 
-  // Amazon Login with Amazon (LWA) authorize endpoint
-  const authURL = new URL("https://www.amazon.com/ap/oa");
-  authURL.searchParams.set("client_id", CLIENT_ID);
-  authURL.searchParams.set("scope", ADS_SCOPES);
-  authURL.searchParams.set("response_type", "code");
-  authURL.searchParams.set("redirect_uri", REDIRECT_URI);
-  authURL.searchParams.set("state", state);
+const LWAErr = z
+  .object({
+    error: z.string().optional(),
+    error_description: z.string().optional(),
+  })
+  .passthrough();
 
-  return res.redirect(authURL.toString());
+type LWAOkT = z.infer<typeof LWAOk>;
+type LWAErrT = z.infer<typeof LWAErr>;
+
+/** ---------- Routes ---------- */
+
+/**
+ * GET /api/auth/amazon/init?region=NA&returnTo=<https://sellerpilot.in>
+ * Starts LWA in a NEW tab (frontend uses window.open) and we redirect back to returnTo with flags.
+ */
+router.get("/init", async (req, res) => {
+  try {
+    if (!CLIENT_ID || !CLIENT_SECRET || !REDIRECT_URI) {
+      console.error("[auth_amazon] Missing one of ADSAPI_CLIENT_ID / ADSAPI_CLIENT_SECRET / AMZ_ADS_REDIRECT_URI");
+      return res.status(500).send("Server not configured for Amazon Ads OAuth");
+    }
+
+    const region = Region.catch("NA").parse(String(req.query.region || "NA"));
+    const returnTo =
+      typeof req.query.returnTo === "string" && req.query.returnTo.startsWith("http")
+        ? String(req.query.returnTo)
+        : "https://sellerpilot.in"; // safe default
+
+    // Amazon Ads scopes (minimal for profiles & campaigns; expand as needed)
+    const scope = encodeURIComponent("advertising::campaign_management");
+
+    const state = encodeState({ region, returnTo });
+
+    const authURL =
+      `${LWA_AUTH_URL}` +
+      `?client_id=${encodeURIComponent(CLIENT_ID)}` +
+      `&scope=${scope}` +
+      `&response_type=code` +
+      `&redirect_uri=${encodeURIComponent(REDIRECT_URI)}` +
+      `&state=${state}`;
+
+    return res.redirect(authURL);
+  } catch (e: any) {
+    return res.status(400).send(e?.message || "Bad request");
+  }
 });
 
-// ---- 2) CALLBACK: exchange code → refresh token, store, and redirect back ----
+/**
+ * GET /api/auth/amazon/callback?code=...&state=...
+ * Exchanges code -> tokens. Saves refresh_token in DB for demo user.
+ * Redirects back to `returnTo` with ?ads_connected=1 or error.
+ */
 router.get("/callback", async (req, res) => {
-  try {
-    const code = z.string().min(1).parse(req.query.code);
-    const stateStr = (req.query.state as string) || "";
-    const state = decodeState(stateStr) as { u?: string; r?: string; g?: string };
-    const userId = state.u || "demo-user";
-    const returnTo =
-      state.r || process.env.APP_RETURN_TO || "https://sellerpilot.in";
+  const code = typeof req.query.code === "string" ? req.query.code : null;
+  const stateRaw = typeof req.query.state === "string" ? req.query.state : null;
+  const parsedState = decodeState(stateRaw) || {};
+  const region: RegionT = Region.catch("NA").parse(parsedState.region || "NA");
+  const returnTo: string =
+    typeof parsedState.returnTo === "string" && parsedState.returnTo.startsWith("http")
+      ? parsedState.returnTo
+      : "https://sellerpilot.in";
 
-    // Exchange authorization_code → access/refresh token
+  if (!CLIENT_ID || !CLIENT_SECRET || !REDIRECT_URI) {
+    const url = new URL(returnTo);
+    url.searchParams.set("ads_connected", "0");
+    url.searchParams.set("error", "server_not_configured");
+    return res.redirect(url.toString());
+  }
+
+  if (!code) {
+    const url = new URL(returnTo);
+    url.searchParams.set("ads_connected", "0");
+    url.searchParams.set("error", "missing_code");
+    return res.redirect(url.toString());
+  }
+
+  try {
+    // Exchange code for tokens
     const body = new URLSearchParams({
       grant_type: "authorization_code",
       code,
@@ -75,44 +131,63 @@ router.get("/callback", async (req, res) => {
       redirect_uri: REDIRECT_URI,
     });
 
-    const tokenResp = await fetch(TOKEN_URL, {
+    const r = await fetch(LWA_TOKEN_URL, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body,
     });
 
-    const json = await tokenResp.json().catch(() => ({}));
-    if (!tokenResp.ok || !json?.refresh_token) {
-      const errMsg =
-        json?.error_description || json?.error || "Token exchange failed";
-      // Land back on your app with the error visible in the UI
+    const json = (await r.json()) as unknown;
+    const ok = LWAOk.safeParse(json);
+    if (!r.ok || !ok.success) {
+      const err = LWAErr.safeParse(json);
+      const message = err.success
+        ? `${err.data.error || "oauth_error"}: ${err.data.error_description || "no_description"}`
+        : `oauth_error_${r.status}`;
       const url = new URL(returnTo);
       url.searchParams.set("ads_connected", "0");
-      url.searchParams.set("error", String(errMsg));
+      url.searchParams.set("error", message);
       return res.redirect(url.toString());
     }
 
-    // Save/Upsert SellerAccount for this user
-    await prisma.sellerAccount.upsert({
-      where: { userId }, // if you have a different unique constraint, adjust it
-      update: { lwaRefreshTok: json.refresh_token as string },
-      create: {
-        userId,
-        lwaRefreshTok: json.refresh_token as string,
-        // add any other columns your schema requires
-      },
+    const tokens: LWAOkT = ok.data;
+    const refreshTok = tokens.refresh_token || "";
+
+    // Persist refresh token for our demo user (or derive userId from your auth layer)
+    const userId = (req as any).userId || "demo-user";
+
+    const { prisma } = await import("../lib/prisma");
+
+    // Minimal, safe persistence: update if exists; else create with placeholders
+    const existing = await prisma.sellerAccount.findFirst({
+      where: { userId },
+      select: { id: true },
     });
 
-    // Success → back to your site (this page can show a green “Connected”)
+    if (existing) {
+      await prisma.sellerAccount.update({
+        where: { id: existing.id },
+        data: { lwaRefreshTok: refreshTok },
+      });
+    } else {
+      // NOTE: adapt required fields to your schema; these placeholders satisfy common SellerAccount schemas.
+      await prisma.sellerAccount.create({
+        data: {
+          userId,
+          marketplace: region,        // or a more precise marketplace code if your schema expects it
+          sellerId: "DEMO-SELLER",    // replace with real seller id after SP-API auth
+          lwaRefreshTok: refreshTok,
+        },
+      });
+    }
+
     const url = new URL(returnTo);
     url.searchParams.set("ads_connected", "1");
     return res.redirect(url.toString());
-  } catch (err: any) {
-    const url = new URL(
-      process.env.APP_RETURN_TO || "https://sellerpilot.in",
-    );
+  } catch (e: any) {
+    const url = new URL(returnTo);
     url.searchParams.set("ads_connected", "0");
-    url.searchParams.set("error", String(err?.message || err));
+    url.searchParams.set("error", e?.message || "exchange_failed");
     return res.redirect(url.toString());
   }
 });
