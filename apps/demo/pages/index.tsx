@@ -1,3 +1,4 @@
+// apps/demo/pages/index.tsx
 import Head from "next/head";
 import { useEffect, useMemo, useState } from "react";
 
@@ -65,11 +66,30 @@ export default function Demo() {
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
   const [campaigns, setCampaigns] = useState<any[] | null>(null);
 
+  /* ----- Ads connect banner ----- */
+  const [adsConnected, setAdsConnected] = useState<boolean | null>(null);
+  const [adsError, setAdsError] = useState<string | null>(null);
+
   const apiUpHref = useMemo(() => `${API_BASE}/api/health`, []);
 
   // Warm up the API on page load (helps Render free plan)
   useEffect(() => {
     fetch(`${API_BASE}/api/health`).catch(() => {});
+  }, []);
+
+  // Detect if the *new tab* finished OAuth and redirected back with flags
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const qs = new URLSearchParams(window.location.search);
+    const ac = qs.get("ads_connected");
+    const err = qs.get("error");
+    if (ac === "1") {
+      setAdsConnected(true);
+      setAdsError(null);
+    } else if (ac === "0") {
+      setAdsConnected(false);
+      setAdsError(err || "Amazon Ads connection failed");
+    }
   }, []);
 
   /* =====================
@@ -164,9 +184,17 @@ export default function Demo() {
   /* =====================
      Amazon Ads — OAuth + Profiles + Campaigns
      ===================== */
-  function connectAds() {
-    // Starts the LWA flow on API, returns to /api/auth/amazon/callback
-    window.location.href = `${API_BASE}/api/auth/amazon/init?type=ads&region=${region}`;
+
+  function getReturnTo(): string {
+    if (typeof window === "undefined") return "https://sellerpilot.in";
+    return window.location.origin; // e.g. https://sellerpilot.in
+  }
+
+  // OPEN CONSENT IN NEW TAB and send returnTo so the new tab lands back on our site
+  function connectAdsInNewTab() {
+    const returnTo = encodeURIComponent(getReturnTo());
+    const url = `${API_BASE}/api/auth/amazon/init?region=${region}&returnTo=${returnTo}`;
+    window.open(url, "_blank"); // new tab; keep this tab here
   }
 
   async function callProfiles() {
@@ -177,7 +205,7 @@ export default function Demo() {
     setCampaigns(null);
     try {
       const res = await fetch(`${API_BASE}/api/ads/profiles?region=${region}`, {
-        headers: { "x-user-id": "demo-user" }, // demo header your API supports
+        headers: { "x-user-id": "demo-user" },
       });
       if (!res.ok) throw new Error(await res.text());
       const json = await res.json();
@@ -206,12 +234,11 @@ export default function Demo() {
         selectedProfileId,
       )}`;
       const res = await fetch(url, {
-        headers: { "x-user-id": "demo-user" }, // same user your server expects
+        headers: { "x-user-id": "demo-user" },
       });
       const text = await res.text();
       if (!res.ok) throw new Error(text);
       const json = JSON.parse(text);
-      // campaigns can be array or object depending on Ads API; normalize to array-ish
       setCampaigns(Array.isArray(json?.campaigns) ? json.campaigns : [json?.campaigns ?? {}]);
     } catch (e: any) {
       setError(e?.message ?? "Campaigns call failed");
@@ -242,6 +269,18 @@ export default function Demo() {
           </div>
         </div>
       </header>
+
+      {/* OAuth status banner */}
+      {adsConnected === true && (
+        <div className="bg-green-50 border border-green-200 text-green-800 text-sm px-6 py-3">
+          ✅ Amazon Ads connected. You can now fetch profiles & campaigns.
+        </div>
+      )}
+      {adsConnected === false && (
+        <div className="bg-red-50 border border-red-200 text-red-800 text-sm px-6 py-3">
+          ⚠️ Amazon Ads not connected{adsError ? `: ${adsError}` : ""}.
+        </div>
+      )}
 
       {/* Hero */}
       <section className="bg-gradient-to-b from-white to-amazon-cloud/70 border-b border-gray-200">
@@ -358,9 +397,9 @@ export default function Demo() {
             <h2 className="text-xl font-semibold">Amazon Ads</h2>
             <p className="mt-2 text-sm text-gray-600">Connect and view ad profiles & campaigns.</p>
 
-            {/* Connect */}
+            {/* Connect + region + profiles */}
             <div className="mt-3 flex items-center gap-2">
-              <button onClick={connectAds} className="btn">Connect Amazon Ads</button>
+              <button onClick={connectAdsInNewTab} className="btn">Connect Amazon Ads</button>
               <select className="input" value={region} onChange={(e) => setRegion(e.target.value as any)}>
                 <option value="NA">NA</option>
                 <option value="EU">EU</option>
@@ -371,7 +410,7 @@ export default function Demo() {
               </button>
             </div>
 
-            {/* Profiles */}
+            {/* Profiles list */}
             <div className="mt-4">
               <h3 className="text-sm font-medium text-gray-700">Profiles</h3>
               {profiles.length === 0 ? (
