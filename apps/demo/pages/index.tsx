@@ -274,8 +274,16 @@ export default function Demo() {
       )}
 
       <div className="container">
-        {/* Header */}
+        {/* Header with floating shapes */}
         <div className="header">
+          <div className="floating-shapes">
+            <div className="shape shape-1"></div>
+            <div className="shape shape-2"></div>
+            <div className="shape shape-3"></div>
+            <div className="shape shape-4"></div>
+            <div className="shape shape-5"></div>
+            <div className="shape shape-6"></div>
+          </div>
           <h1 className="logo">SellerPilot</h1>
           <p className="tagline">AI Listings & Amazon Ads — elegantly simple</p>
           <a className="api-badge" href={apiUpHref} target="_blank" rel="noreferrer">
