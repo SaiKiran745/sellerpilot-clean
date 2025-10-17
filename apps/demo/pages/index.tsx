@@ -562,14 +562,127 @@ export default function Demo() {
             radial-gradient(ellipse 60% 40% at 20% 80%, rgba(20,110,180,0.1) 0%, transparent 50%);
         }
         .container { max-width: 1400px; margin: 0 auto; padding: 40px 24px; position: relative; z-index: 1; }
-        .header { text-align: center; margin-bottom: 80px; animation: fadeInDown 1s cubic-bezier(0.16,1,0.3,1); }
+        .header { 
+          text-align: center; 
+          margin-bottom: 80px; 
+          animation: fadeInDown 1s cubic-bezier(0.16,1,0.3,1);
+          position: relative;
+          padding: 60px 0;
+        }
+
+        /* Floating shapes animation */
+        .floating-shapes {
+          position: absolute;
+          top: 0;
+          left: 50%;
+          transform: translateX(-50%);
+          width: 100%;
+          max-width: 800px;
+          height: 100%;
+          pointer-events: none;
+          z-index: 0;
+        }
+
+        .shape {
+          position: absolute;
+          border-radius: 50%;
+          opacity: 0.15;
+          filter: blur(40px);
+          animation: float 20s infinite ease-in-out;
+        }
+
+        .shape-1 {
+          width: 120px;
+          height: 120px;
+          background: linear-gradient(135deg, var(--amazon-orange), var(--amazon-blue));
+          top: 10%;
+          left: 10%;
+          animation-delay: 0s;
+          animation-duration: 25s;
+        }
+
+        .shape-2 {
+          width: 180px;
+          height: 180px;
+          background: linear-gradient(135deg, var(--amazon-blue), var(--amazon-orange));
+          top: 20%;
+          right: 15%;
+          animation-delay: 2s;
+          animation-duration: 30s;
+        }
+
+        .shape-3 {
+          width: 100px;
+          height: 100px;
+          background: linear-gradient(135deg, var(--amazon-orange), #FFD700);
+          bottom: 30%;
+          left: 20%;
+          animation-delay: 4s;
+          animation-duration: 22s;
+        }
+
+        .shape-4 {
+          width: 150px;
+          height: 150px;
+          background: linear-gradient(135deg, var(--amazon-blue), var(--amazon-lighter));
+          top: 50%;
+          right: 10%;
+          animation-delay: 6s;
+          animation-duration: 28s;
+        }
+
+        .shape-5 {
+          width: 90px;
+          height: 90px;
+          background: linear-gradient(135deg, #FFD700, var(--amazon-orange));
+          bottom: 20%;
+          right: 25%;
+          animation-delay: 3s;
+          animation-duration: 26s;
+        }
+
+        .shape-6 {
+          width: 130px;
+          height: 130px;
+          background: linear-gradient(135deg, var(--amazon-lighter), var(--amazon-blue));
+          top: 40%;
+          left: 5%;
+          animation-delay: 5s;
+          animation-duration: 24s;
+        }
+
+        @keyframes float {
+          0%, 100% {
+            transform: translate(0, 0) rotate(0deg) scale(1);
+          }
+          25% {
+            transform: translate(30px, -30px) rotate(90deg) scale(1.1);
+          }
+          50% {
+            transform: translate(-20px, 40px) rotate(180deg) scale(0.9);
+          }
+          75% {
+            transform: translate(40px, 20px) rotate(270deg) scale(1.05);
+          }
+        }
+
         .logo {
           font-size: 64px; font-weight: 700;
           background: linear-gradient(135deg, #ff9900 0%, #ffb84d 100%);
           -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
           margin-bottom: 16px; letter-spacing: -2px;
+          position: relative;
+          z-index: 1;
         }
-        .tagline { font-size: 21px; color: var(--text-secondary); font-weight: 400; letter-spacing: -0.2px; margin-bottom: 20px; }
+        .tagline { 
+          font-size: 21px; 
+          color: var(--text-secondary); 
+          font-weight: 400; 
+          letter-spacing: -0.2px; 
+          margin-bottom: 20px;
+          position: relative;
+          z-index: 1;
+        }
         .api-badge {
           display: inline-flex; align-items: center; gap: 8px; padding: 10px 24px; border-radius: 100px;
           background: rgba(255,153,0,0.1);
@@ -577,6 +690,8 @@ export default function Demo() {
           border: 1px solid rgba(255,153,0,0.2);
           font-size: 14px; color: var(--amazon-orange); font-weight: 500;
           transition: all .4s cubic-bezier(0.16,1,0.3,1); text-decoration: none;
+          position: relative;
+          z-index: 1;
         }
         .api-badge:hover { background: rgba(255,153,0,0.15); border-color: rgba(255,153,0,0.4); transform: translateY(-2px); }
 
@@ -783,6 +898,7 @@ export default function Demo() {
           .action-buttons { flex-direction: column; }
           .action-buttons .btn { min-width: 100%; }
           .profiles-grid { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+          .shape { display: none; }
         }
       `}</style>
     </>
