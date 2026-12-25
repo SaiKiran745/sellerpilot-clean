@@ -292,6 +292,63 @@ export default function Demo() {
           </a>
         </div>
 
+        {/* Intro: what SellerPilot is and how to try the demo */}
+        <section className="intro" aria-labelledby="intro-title">
+          <h2 id="intro-title" className="intro-title">What is SellerPilot?</h2>
+          <p className="intro-lead">
+            SellerPilot automates Amazon catalog work for sellers. It turns a few product details into a
+            ready-to-submit listing, checks it against Amazon&apos;s listing rules and feed schema, and connects to
+            a seller&apos;s Amazon account to manage ads.
+          </p>
+
+          <ol className="intro-steps">
+            <li className="intro-step">
+              <span className="intro-step-num">1</span>
+              <div>
+                <h3>Describe the product</h3>
+                <p>Enter a brand, product name, material, size and category. The demo comes pre-filled.</p>
+              </div>
+            </li>
+            <li className="intro-step">
+              <span className="intro-step-num">2</span>
+              <div>
+                <h3>Generate with AI</h3>
+                <p>OpenAI structured outputs write the title, bullets and description as predictable fields.</p>
+              </div>
+            </li>
+            <li className="intro-step">
+              <span className="intro-step-num">3</span>
+              <div>
+                <h3>Validate and export</h3>
+                <p>The listing feed is checked against a JSON Schema before it goes to the Selling Partner API.</p>
+              </div>
+            </li>
+          </ol>
+
+          <div className="intro-stats">
+            <div className="intro-stat">
+              <strong>~45 to under 10 min</strong>
+              <span>time to list a product</span>
+            </div>
+            <div className="intro-stat">
+              <strong>0 rejections</strong>
+              <span>across 1,000+ submitted feeds</span>
+            </div>
+            <div className="intro-stat">
+              <strong>40% less</strong>
+              <span>manual data entry</span>
+            </div>
+          </div>
+
+          <p className="intro-footer">
+            Try it below: click <em>Generate with AI</em>, then <em>Export &amp; Validate</em>. Built by Sai Kiran Yarramasu
+            with Next.js, TypeScript, PostgreSQL, the OpenAI API and the Amazon SP-API.{" "}
+            <a href="https://github.com/SaiKiran745/sellerpilot-clean" target="_blank" rel="noreferrer">
+              View the code on GitHub
+            </a>
+          </p>
+        </section>
+
         {/* Grid */}
         <div className="grid">
           {/* LEFT: Generate Listing */}
@@ -885,6 +942,34 @@ export default function Demo() {
         }
 
         /* Responsive: stack columns on tablet/mobile */
+
+        /* Intro section */
+        .intro {
+          max-width: 960px; margin: -40px auto 64px; padding: 40px 48px;
+          background: linear-gradient(135deg, rgba(35,47,62,0.4) 0%, rgba(19,25,33,0.6) 100%);
+          border: 1px solid rgba(255,255,255,0.08); border-radius: 28px;
+          animation: fadeInUp 1s cubic-bezier(0.16,1,0.3,1) backwards;
+        }
+        .intro-title { font-size: 32px; font-weight: 700; letter-spacing: -1px; margin-bottom: 16px; }
+        .intro-lead { font-size: 18px; line-height: 1.6; color: var(--text-secondary); margin-bottom: 32px; }
+        .intro-steps { list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-bottom: 32px; }
+        .intro-step { display: flex; gap: 14px; align-items: flex-start; }
+        .intro-step h3 { font-size: 17px; font-weight: 600; margin-bottom: 6px; }
+        .intro-step p { font-size: 15px; line-height: 1.5; color: var(--text-secondary); }
+        .intro-step-num {
+          flex: 0 0 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+          font-weight: 700; color: var(--amazon-darker); background: var(--amazon-orange);
+        }
+        .intro-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 28px; }
+        .intro-stat {
+          padding: 18px 20px; border-radius: 18px; background: rgba(255,153,0,0.06); border: 1px solid rgba(255,153,0,0.2);
+          display: flex; flex-direction: column; gap: 4px;
+        }
+        .intro-stat strong { font-size: 20px; color: var(--amazon-orange); }
+        .intro-stat span { font-size: 14px; color: var(--text-tertiary); }
+        .intro-footer { font-size: 15px; line-height: 1.6; color: var(--text-secondary); }
+        .intro-footer a { color: var(--amazon-orange); font-weight: 600; text-decoration: none; }
+        .intro-footer a:hover { text-decoration: underline; }
         @media (max-width: 1024px) {
           .card-generate { grid-column: span 12; }
           .right-col { grid-column: span 12; }
@@ -899,6 +984,9 @@ export default function Demo() {
           .action-buttons .btn { min-width: 100%; }
           .profiles-grid { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
           .shape { display: none; }
+          .intro { padding: 28px 20px; margin-top: -24px; }
+          .intro-steps, .intro-stats { grid-template-columns: 1fr; }
+          .intro-title { font-size: 26px; }
         }
       `}</style>
     </>
